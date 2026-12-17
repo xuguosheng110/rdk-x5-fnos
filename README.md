@@ -32,13 +32,23 @@
 | 体验 TF 单卡、闪连 | [v0.3.3 预览版](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.3.3) | [整卡安装](#完整版安装) · [已知启动故障](BOOT-ERRATA.md) |
 | 已装配套系统，单独安装加速模块 | [0.3.5 FPK](https://github.com/xuguosheng110/rdk-x5-fnos/releases/download/v0.3.3/fnos-x5-accel-0.3.5-runtime.fpk) | [兼容范围与回滚](#加速模块) |
 
-系统镜像和加速包分别编号。只升级相册或影视加速时，先核对应用兼容范围，无需为 FPK 重刷系统。下载 GitHub 分卷时，请用**同一个 Release** 里的合并脚本。仓库主分支中的脚本对应预览版。
+系统镜像和加速包分别编号。只升级相册或影视加速时，先核对应用兼容范围，无需为 FPK 重刷系统。[下载镜像助手](https://raw.githubusercontent.com/xuguosheng110/rdk-x5-fnos/main/merge-image.py)可单独下载系统镜像，不会下载额外的加速包。将脚本放进空目录，使用 Python 3 运行下面两条命令中的一条。
+
+```sh
+# 家庭用户选择稳定版
+python3 merge-image.py --version v0.3.1 --download
+
+# 仅供测试的预览版
+python3 merge-image.py --version v0.3.3 --download
+```
+
+已有分卷时把它们放在脚本旁边，重复执行即可补齐缺失的分卷。手动下载了全部分卷可去掉 `--download`。看到 **SHA-256 校验通过** 后再解压。以上选项适用于主分支的镜像助手，历史 Release 附件中的脚本只支持各自版本。
 
 ## 稳定版安装
 
 **家庭 NAS 推荐 v0.3.1（r27）**。准备一张至少 32 GB 的 microSD 和一个独立 USB 数据盘。该版在 RDK X5 上验证了网页首设、Wi-Fi、SMB、相册 BPU 人脸加速和影视 VPU 转码。[下载稳定版](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.3.1)
 
-1. 从[百度网盘稳定版目录](https://pan.baidu.com/s/19a2GZmZF53fxANQznGT59A?pwd=5pwq)下载完整的 `rdk-x5-fnos-v0.3.1.img.xz`。也可下载 GitHub 的[稳定版合并脚本](https://github.com/xuguosheng110/rdk-x5-fnos/releases/download/v0.3.1/merge-image.py)，在空目录运行 `python3 merge-image.py --download`，自动下载、校验并合并分卷。
+1. 从[百度网盘稳定版目录](https://pan.baidu.com/s/19a2GZmZF53fxANQznGT59A?pwd=5pwq)下载完整的 `rdk-x5-fnos-v0.3.1.img.xz`。也可用上方[镜像助手](#下载与安装)从 GitHub 下载并校验。
 2. 解压镜像，选中目标 microSD 写卡。把系统卡装入 X5，接上网线并上电。在路由器找到板卡 IP，打开 `http://板卡IP:5666/` 创建管理员。
 3. 进入「存储空间管理」创建空盘存储空间或导入已有飞牛卷，再从欢迎页启用相册和影视。独立加速包 0.3.5 可通过「应用中心 → 手动安装」装到所选外置卷。[稳定版使用手册、测试范围和 TODO](https://github.com/xuguosheng110/rdk-x5-fnos/blob/v0.3.1/README.md)
 
