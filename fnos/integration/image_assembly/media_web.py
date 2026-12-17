@@ -11,6 +11,13 @@ APP_TARGET = Path('var/apps/trim.media/target')
 INDEX_SHA256 = '59c9346ba1a7ccbc9c843e8f0a26660e6bd719d07485bf3f2c2549f082da99ec'
 PLAYER_ASSET = 'bf29a647181e25c03987ab8cc8f81a1a-DB2rIeMx.js'
 PLAYER_SHA256 = '51a668435ecba3abb272a0f6344612fde18fd2c64dc74e4557e7b45abe14984f'
+# 0.9.9 passed native H.264 / HEVC switching on X5. The 0.9.8-1 shim
+# refers to minified variables specific to that older player.
+NATIVE_PLAYER = (
+    '60ec17960333fe9ce9132ec8f7590e9bc896aa9e4b58ca74b421d929d0f7fa08',
+    'bf29a647181e25c03987ab8cc8f81a1a-C0GXBLBd.js',
+    '0063665dd9b29ebf96366ee7cc6825a6be7104a92b326d88a4d106b89fc95b85',
+)
 START = b'<script data-fnos-x5-quality-switch>\n'
 END = b'\n</script>'
 PATCH_START = b'/* fnos-x5-quality-switch:start */\n'
@@ -77,23 +84,27 @@ def reconcile(root, *, enabled):
         return 'unknown_path'
     info = index.stat()
     current = index.read_bytes()
-    original = _original(current, START, END)
-    if _digest(original) != INDEX_SHA256:
+    native_index, native_asset, native_digest = NATIVE_PLAYER
+    native = _digest(current) == native_index
+    original = current if native else _original(current, START, END)
+    if not native and _digest(original) != INDEX_SHA256:
         return 'unknown_index'
     if original != current:
         _replace(index, current, original, info)
 
-    asset = index.parent / 'assets' / PLAYER_ASSET
+    asset = index.parent / 'assets' / (native_asset if native else PLAYER_ASSET)
     try:
         parent = asset.parent.lstat()
         info = asset.lstat()
     except FileNotFoundError:
-        return 'unknown_player' if enabled else 'native'
+        return 'unknown_player' if enabled or native else 'native'
     if (not stat.S_ISDIR(parent.st_mode) or not stat.S_ISREG(info.st_mode)
             or (root == Path('/') and any(
                 entry.st_uid or entry.st_gid or entry.st_mode & 0o002 for entry in (parent, info)))):
         return 'unknown_player'
     current = asset.read_bytes()
+    if native:
+        return 'native_verified' if _digest(current) == native_digest else 'unknown_player'
     original = _original(current, PATCH_START, PATCH_END)
     if _digest(original) != PLAYER_SHA256:
         return 'unknown_player'
