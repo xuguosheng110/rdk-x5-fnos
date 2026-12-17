@@ -15,18 +15,30 @@
 </p>
 
 <p align="center">
-  <a href="#稳定版安装">稳定版安装</a> ·
-  <a href="#完整版安装">预览版安装</a> ·
+  <a href="#下载与安装">下载与安装</a> ·
+  <a href="#日常使用与常见问题">使用帮助</a> ·
   <a href="#加速模块">相册与影视加速</a> ·
   <a href="#todo">进展与计划</a> ·
   <a href="https://github.com/xuguosheng110/rdk-x5-fnos/issues">问题反馈</a>
 </p>
 
+## 下载与安装
+
+第一次搭建家庭 NAS，建议选 **v0.3.1 稳定版和独立 USB 数据盘**。想测试 TF 单卡存储或 Type-C 闪连，再选预览版。**v0.3.3 已出现重启时内核崩溃，暂不推荐日常部署。**
+
+| 用途 | 下载 | 安装说明 |
+| --- | --- | --- |
+| 家庭 NAS | [v0.3.1 稳定版](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.3.1) | [独立数据盘](#稳定版安装) |
+| 体验 TF 单卡、闪连 | [v0.3.3 预览版](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.3.3) | [整卡安装](#完整版安装) · [已知启动故障](BOOT-ERRATA.md) |
+| 已装配套系统，单独安装加速模块 | [0.3.5 FPK](https://github.com/xuguosheng110/rdk-x5-fnos/releases/download/v0.3.3/fnos-x5-accel-0.3.5-runtime.fpk) | [兼容范围与回滚](#加速模块) |
+
+系统镜像和加速包分别编号。只升级相册或影视加速时，先核对应用兼容范围，无需为 FPK 重刷系统。下载 GitHub 分卷时，请用**同一个 Release** 里的合并脚本。仓库主分支中的脚本对应预览版。
+
 ## 稳定版安装
 
 **家庭 NAS 推荐 v0.3.1（r27）**。准备一张至少 32 GB 的 microSD 和一个独立 USB 数据盘。该版在 RDK X5 上验证了网页首设、Wi-Fi、SMB、相册 BPU 人脸加速和影视 VPU 转码。[下载稳定版](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.3.1)
 
-1. 从[百度网盘稳定版目录](https://pan.baidu.com/s/19a2GZmZF53fxANQznGT59A?pwd=5pwq)下载完整的 `rdk-x5-fnos-v0.3.1.img.xz`。也可从 GitHub 下载 `merge-image.py`，在空目录运行 `python3 merge-image.py --download`，自动下载、校验并合并分卷。
+1. 从[百度网盘稳定版目录](https://pan.baidu.com/s/19a2GZmZF53fxANQznGT59A?pwd=5pwq)下载完整的 `rdk-x5-fnos-v0.3.1.img.xz`。也可下载 GitHub 的[稳定版合并脚本](https://github.com/xuguosheng110/rdk-x5-fnos/releases/download/v0.3.1/merge-image.py)，在空目录运行 `python3 merge-image.py --download`，自动下载、校验并合并分卷。
 2. 解压镜像，选中目标 microSD 写卡。把系统卡装入 X5，接上网线并上电。在路由器找到板卡 IP，打开 `http://板卡IP:5666/` 创建管理员。
 3. 进入「存储空间管理」创建空盘存储空间或导入已有飞牛卷，再从欢迎页启用相册和影视。独立加速包 0.3.5 可通过「应用中心 → 手动安装」装到所选外置卷。[稳定版使用手册、测试范围和 TODO](https://github.com/xuguosheng110/rdk-x5-fnos/blob/v0.3.1/README.md)
 
@@ -61,6 +73,22 @@
 [飞牛首次设置](https://help.fnnas.com/articles/v1/start/install-os) ·
 [飞牛存储空间](https://help.fnnas.com/articles/v1/volume/create) ·
 [飞牛影视](https://help.fnnas.com/articles/v1/media/media_install)。
+
+## 日常使用与常见问题
+
+| 我想做什么 | 在哪里操作 |
+| --- | --- |
+| 打开飞牛 | 访问 `http://板卡IP:5666/`，首次使用时自行创建管理员。 |
+| 添加硬盘 | 系统设置 → 存储空间管理。已有飞牛卷优先导入，空盘才选择新建。 |
+| 访问共享文件 | 先启用 SMB 并共享目录。Windows 资源管理器输入 `\\板卡IP`，macOS Finder 连接 `smb://板卡IP`。 |
+| 启用相册与影视 | 选好可写数据卷后从欢迎页安装，再分别选择照片目录、授权影视媒体库。 |
+| 排查加速问题 | 先核对[应用版本](#当前版本与硬件加速)，再看[模块安装与更新](#加速模块)。 |
+
+**刷好后找不到设备？** 首次启动优先接网线，在路由器查看新地址。换卡后不会继承旧 Wi-Fi 和管理员账号。预览版的 Windows 闪连步骤见[完整版安装](#完整版安装)。
+
+**磁盘可见但没有可选安装路径？** 在[外置存储](#外置存储)确认数据卷已挂载、可写并选为应用安装位置。看到已有分区或数据时，先确认内容和备份，避免误选“创建存储空间”。
+
+**手里只有源码 ZIP 或 FPK？** 写卡需要完整的 `.img`。请先下载镜像，合并全部分卷并解压 `.xz`。FPK 在进入飞牛后通过应用中心安装。
 
 ## 使用示例
 
@@ -110,7 +138,7 @@
 
 ## 外置存储
 
-可以把独立 USB 盘建成可写数据卷，也可以在首次启动后用 TF 卡剩余空间建卷。希望把大文件留在 USB 盘时，请在创建存储空间、安装应用和选择照片目录这三步核对卷名。
+可以把独立 USB 盘建成可写数据卷，v0.3.3 预览版也可以在首次启动后用 TF 卡剩余空间建卷。希望把大文件留在 USB 盘时，请在创建存储空间、安装应用和选择照片目录这三步核对卷名。
 
 - 未选好可写数据卷时，自动部署会等待。建好卷并选为应用或相册的存储位置后，系统继续准备模型。
 - 空 USB 盘由用户在原生界面创建空间；创建会清空所选盘，必须按型号、容量
