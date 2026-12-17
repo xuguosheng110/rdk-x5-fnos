@@ -25,6 +25,21 @@ class BootTraceTests(unittest.TestCase):
             with self.subTest(log=log):
                 self.assertFalse(assess(log)["single_clean_boot"])
 
+    def test_card_read_errors_fail_even_if_resize_and_login_succeed(self):
+        trace = ("Starting kernel ...\r\n"
+                 "[  49.62] EXT4-fs (mmcblk1p2): resizing filesystem\n"
+                 "[  61.27] EXT4-fs (mmcblk1p2): resized filesystem to 4194304\n"
+                 "trim login: ")
+        self.assertTrue(assess(trace)["single_clean_boot"])
+        for error in ("I/O error, dev mmcblk1, sector 2385968 op 0x0:(READ)",
+                      "Buffer I/O error on dev mmcblk1p2, logical block 4194182",
+                      "EXT4-fs error (device mmcblk1p2): inode read failed",
+                      "EXT4-fs (mmcblk1p2): Remounting filesystem read-only"):
+            with self.subTest(error=error):
+                report = assess(trace + "[  71.08] " + error)
+                self.assertFalse(report["single_clean_boot"])
+                self.assertIn("storage_io_error", report["reasons"])
+
     def test_long_boot_keeps_fault_and_rejects_lost_cursors(self):
         with tempfile.TemporaryDirectory() as tmp, board_lock(Path(tmp), "x5-lab-01") as lock:
             transport = FakeSerialTransport(initial=b"Hobot> ")
