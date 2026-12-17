@@ -64,6 +64,7 @@ from .plan import load_plan, verify_image_against_plan
 from .power import Cp5PowerBackend, PowerManager
 from .runtime_identity import BootIdentityBinding, RuntimeIdentity
 from .safe_cut import CutEvidence
+from .boot_trace import READY, assess
 from .serial import BOOT_PATTERN, SerialCapture, SerialFailure, start_before_power
 from .target_mapping import TargetMap, verify_mapping_against_plan
 from .state import RunStore, new_run_id, validate_run_id
@@ -200,7 +201,7 @@ class RunEngine:
         allow_planned_fault: bool = False,
         planned_fault_at: str | None = None,
         crash_at: str | None = None,
-        boot_timeout: float = 30.0,
+        boot_timeout: float = 180.0,
         cut_hold_seconds: int = CUT_HOLD_SECONDS,
         cut_evidence_provider: Callable[[str], CutEvidence] | None = None,
         cut_evidence_validator: Callable[[CutEvidence], None] | None = None,
@@ -712,6 +713,13 @@ class RunEngine:
         self._event("readback_verified", sha256=actual, bytes_read=bytes_read)
         self._set_phase("verified")
 
+    def _require_clean_boot(self, cursor: int) -> None:
+        trace = assess(self.backends.serial.text_since(cursor))
+        self.state["validation"]["boot_trace"] = trace
+        self._save()
+        if not trace["single_clean_boot"]:
+            raise SerialFailure("unclean_boot", ", ".join(trace["reasons"]))
+
     def _cold_boot(self) -> None:
         self._lock_guard()
         if self.execution_mode == "real":
@@ -729,7 +737,8 @@ class RunEngine:
             raise Cancelled("verified")
         self._set_phase("booting")
         if not self.backends.serial.wait_for_new(
-            BOOT_PATTERN, self.boot_timeout, cursor
+            READY if self.execution_mode == "real" else BOOT_PATTERN,
+            self.boot_timeout, cursor
         ):
             raise SerialFailure(
                 "boot_evidence_missing",
@@ -748,6 +757,7 @@ class RunEngine:
         self._save()
         self._event("boot_evidence", **evidence.as_dict())
         if self.execution_mode == "real":
+            self._require_clean_boot(cursor)
             if self.runtime_identity_provider is None or self.candidate_manifest is None:
                 self._set_phase("validating")
                 raise SerialFailure(
@@ -756,6 +766,7 @@ class RunEngine:
                     "boot evidence is recorded but the run is not passed",
                 )
             identity = self.runtime_identity_provider()
+            self._require_clean_boot(cursor)
             if self.boot_identity_binding is not None:
                 self.boot_identity_binding.require_new(identity)
             require_candidate_identity(self.candidate_manifest, identity)
@@ -1026,6 +1037,7 @@ class RunEngine:
             "readback_incomplete",
             "boot_not_observed",
             "boot_evidence_missing",
+            "unclean_boot",
             "boot_evidence_incomplete",
             "post_boot_validation_not_implemented",
             "safe_cut_not_verified",
@@ -1061,7 +1073,7 @@ def execute(
     allow_planned_fault: bool = False,
     planned_fault_at: str | None = None,
     crash_at: str | None = None,
-    boot_timeout: float = 30.0,
+    boot_timeout: float = 180.0,
     cut_hold_seconds: int = CUT_HOLD_SECONDS,
     cut_evidence_provider: Callable[[str], CutEvidence] | None = None,
     cut_evidence_validator: Callable[[CutEvidence], None] | None = None,
