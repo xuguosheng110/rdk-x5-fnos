@@ -1,5 +1,19 @@
 # 发布记录
 
+## v0.3.4 · RDK X5 V1.0 家庭 NAS
+
+[安装与使用](https://github.com/xuguosheng110/rdk-x5-fnos/blob/v0.3.4/README.md) · [真板实测](https://github.com/xuguosheng110/rdk-x5-fnos/blob/v0.3.4/TESTED.md) · [启动说明](https://github.com/xuguosheng110/rdk-x5-fnos/blob/v0.3.4/BOOT-ERRATA.md)
+
+**这次重点修复热重启和系统卡读错。** X5 V1.0 的系统卡自动限制在 50 MHz，Linux 跳过板载 SPI NAND 探测。用户无需执行命令调整时钟。沿用 Linux 6.18.0 和原板启动固件，保留 Wi-Fi、TF 剩余空间建卷和首次设置能力。
+
+- **下载安装**　下载附件 `merge-image.py`，放入空目录运行 `python3 merge-image.py --version v0.3.4 --download`。助手下载 5 个分卷并自动校验。完整 XZ 约 2.55 GB，解压到约 13.16 GB 的 IMG 后写入 microSD。源码 ZIP 不用于写卡。
+- **老用户**　本次为完整系统镜像，建议换卡体验。重刷会清空目标卡和卡上数据卷，请先备份。保留原数据盘时在飞牛里选择挂载或导入，切勿重新创建。
+- **首次使用**　接网线访问 `http://板卡IP:5666/`，自行设置账号，先建或导入可写卷，然后由欢迎页或应用中心安装相册、影视。驱动和加速组件已内置，不需要再装旧 FPK。
+- **硬件加速**　相册 0.9.14 自动使用 BPU 检测人脸、提取特征。人物分组已通过界面复核。图文语义检索仍用 CPU，命中效果随关键词而变。影视 0.9.9 授权媒体目录后，H.264 转 480p、HEVC 转 720p 均实测启用 VPU 编解码。保留原生画质切换，修复应用启动失败后的恢复流程。未知应用版本仍需独立确认。
+- **验收边界**　单块 V1.0，同卡原先热重启两次失败，修复后连续四次通过。真板从空白 PR4 RC1 首设，再应用与镜像一致的全部五项文件变更。未对新压缩包再次整卡重刷。旧版曾出现的内核 panic 本次未复现，仍跟踪。卡的峰值吞吐可能下降，Linux 下不提供板载 NAND 的 MTD 维护入口。其他硬件修订、第三方应用及长时间满载场景没有全部覆盖。
+
+感谢 [maxma615](https://github.com/maxma615) 的 [#2](https://github.com/xuguosheng110/rdk-x5-fnos/pull/2)、[#3](https://github.com/xuguosheng110/rdk-x5-fnos/pull/3)。本次整合 [#6](https://github.com/xuguosheng110/rdk-x5-fnos/pull/6)、[#9](https://github.com/xuguosheng110/rdk-x5-fnos/pull/9)、[#10](https://github.com/xuguosheng110/rdk-x5-fnos/pull/10)。
+
 ## v0.3.3 社区整合预览
 
 **启动勘误** 普通重启曾在内核 cgroup 清理时发生 panic，自动二次启动后恢复。本版普通重启稳定性验收未通过。[启动勘误](https://github.com/xuguosheng110/rdk-x5-fnos/blob/main/BOOT-ERRATA.md)

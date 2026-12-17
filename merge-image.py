@@ -12,9 +12,27 @@ import urllib.request
 
 BASE = Path(__file__).resolve().parent
 DOWNLOAD = 'https://github.com/xuguosheng110/rdk-x5-fnos/releases/download/'
-STABLE = 'v0.3.1'
+STABLE = 'v0.3.4'
 # Embedded so the helper works offline. Only system images, never optional FPKs.
-IMAGES = {'v0.3.1': {'file': 'rdk-x5-fnos-v0.3.1.img.xz',
+IMAGES = {'v0.3.4': {'file': 'rdk-x5-fnos-v0.3.4.img.xz',
+             'size': 2552980804,
+             'sha256': 'b9714014fead24674cb0168b1ea4106ee2c968bc27f65371151d0c0e15caba6c',
+             'parts': [{'name': 'rdk-x5-fnos-v0.3.4.img.xz.part01',
+                        'size': 536870912,
+                        'sha256': 'e68ea9dcc3eaafeff4f92a2e9f9c7bc40329303f1c965c555d2676b599b1c1ee'},
+                       {'name': 'rdk-x5-fnos-v0.3.4.img.xz.part02',
+                        'size': 536870912,
+                        'sha256': 'a79ac6dac202ded21e7dc040c916e34aef48b53b8fb8ab594026431adfc924a5'},
+                       {'name': 'rdk-x5-fnos-v0.3.4.img.xz.part03',
+                        'size': 536870912,
+                        'sha256': 'e09e3e3313dba01bff31af0d5fdb53d7076aa84f656fa29413ec4687e103a440'},
+                       {'name': 'rdk-x5-fnos-v0.3.4.img.xz.part04',
+                        'size': 536870912,
+                        'sha256': '16b4e39ee83e83467f034a4b730566a0158a78164a4defc2f564ae30da644066'},
+                       {'name': 'rdk-x5-fnos-v0.3.4.img.xz.part05',
+                        'size': 405497156,
+                        'sha256': 'e06005ac37b4293bf0c87cd8c52d211ba0156f543629e98e158bf835b6be2f07'}]},
+ 'v0.3.1': {'file': 'rdk-x5-fnos-v0.3.1.img.xz',
             'size': 2612850028,
             'sha256': '59e6a7f8af809d2d8a2e692b384335843aa5227e0925b3ef3857adb853c15791',
             'parts': [{'name': 'rdk-x5-fnos-v0.3.1.img.xz.part01',
@@ -147,7 +165,7 @@ def main():
         if len(candidates) > 1 or (args.download and candidates and STABLE not in candidates):
             parser.error('目录中有其他版本，请通过 --version 明确指定版本')
         version = candidates[0] if candidates else STABLE
-    print('目标系统', version, '稳定版' if version == STABLE else '预览版，存在重启风险', flush=True)
+    print('目标系统', version, '稳定版' if version == STABLE else ('预览版，存在重启风险' if version == 'v0.3.3' else '历史版'), flush=True)
     try:
         target = assemble(BASE, version, args.download)
     except (OSError, ValueError) as error:

@@ -30,7 +30,17 @@ class ImageDownloadTests(unittest.TestCase):
         self.assertNotIn('Decompress', result.stdout)
         self.assertFalse(list(self.root.glob('*.xz')))
 
-    def test_preview_manifest_is_current_and_optional_fpk_is_separate(self):
+    def test_default_is_verified_v034_with_older_images_retained(self):
+        config = runpy.run_path(str(self.script))
+        self.assertEqual(config['STABLE'], 'v0.3.4')
+        self.assertTrue({'v0.3.1', 'v0.3.3', config['STABLE']}.issubset(config['IMAGES']))
+        release = json.loads((ROOT / 'release.json').read_text())
+        self.assertEqual(release['version'], config['STABLE'])
+        self.assertEqual(release['image']['compressed_artifact']['sha256'],
+                         config['IMAGES'][config['STABLE']]['sha256'])
+        self.assertEqual(release['image']['parts'], config['IMAGES'][config['STABLE']]['parts'])
+
+    def test_current_manifest_matches_and_optional_fpk_is_separate(self):
         manifests = runpy.run_path(str(self.script))['IMAGES']
         preview = json.loads((ROOT / 'parts.json').read_text())
         self.assertEqual(manifests[preview['release']], preview['files'][0])
