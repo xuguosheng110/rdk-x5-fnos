@@ -12,7 +12,8 @@ The build is intentionally conservative:
   installed;
 * a minimal AArch64 initramfs carries the X5 modules and busybox;
 * the source fnOS boot chain is replaced, not copied;
-* first-boot resize and updatemgr are disabled by systemd conditions.
+* vendor resize and system-update units are masked. An X5-specific service
+  grows the boot SD without touching data disks.
 """
 
 from __future__ import annotations
@@ -33,12 +34,13 @@ import uuid
 
 from fnos.integration.input_audit.image import parse_partitions, probe_filesystem
 from .mbr import build_mbr, parse_mbr
-from .platform_runtime import stage_runtime, verify_runtime
+from .platform_runtime import _destination, stage_runtime, verify_runtime
 from .home_storage import stage_home_storage, verify_home_storage, UNITS as HOME_STORAGE_UNITS
 from .native_media import stage_native_media, verify_native_media
 from .native_photos import stage_native_photos, verify_native_photos
 from .native_semantic768 import stage_native_semantic768, verify_native_semantic768
 from .product_inputs import stage_product_inputs, verify_product_inputs
+from . import root_expand, factory_release
 
 MIB = 1024 * 1024
 GIB = 1024 * 1024 * 1024
@@ -58,12 +60,24 @@ DRAM_START = 0x84000000
 DRAM_END = 0x280000000  # 8 GiB from 0x80000000
 INITRD_MAX = 0x20000000  # 512 MiB hard ceiling for this candidate
 LIVE_UBOOT_LMB = (0x8BE990D0, 0x90000000)  # live bdinfo reserved[0]
+USB_DIRECT_KERNEL_OPTIONS = {
+    'CONFIG_USB_DWC3': {'y', 'm'},
+    'CONFIG_USB_DWC3_DUAL_ROLE': {'y'},
+    'CONFIG_USB_ROLE_SWITCH': {'y', 'm'},
+    'CONFIG_USB_GADGET': {'y', 'm'},
+    'CONFIG_CONFIGFS_FS': {'y', 'm'},
+    'CONFIG_USB_CONFIGFS': {'y', 'm'},
+    'CONFIG_USB_CONFIGFS_RNDIS': {'y'},
+}
 PRODUCT_KERNEL_OPTIONS = {
+    **USB_DIRECT_KERNEL_OPTIONS,
     # fnOS mdadm requests lockless bitmaps even for single-disk Basic pools.
     # Mounting an existing pool does not establish this creation capability.
     'CONFIG_BLK_DEV_MD': {'y', 'm'},
     'CONFIG_MD_LLBITMAP': {'y'},
     'CONFIG_MD_RAID1': {'y', 'm'},
+    # Native share discovery resolves fanotify handles with open_by_handle_at.
+    'CONFIG_FHANDLE': {'y'},
     'CONFIG_PCI': {'y'},
     'CONFIG_PROC_FS': {'y'},
     'CONFIG_NF_TABLES': {'y', 'm'},
@@ -76,6 +90,14 @@ PRODUCT_KERNEL_OPTIONS = {
     'CONFIG_ZRAM_BACKEND_LZ4': {'y'},
     'CONFIG_ZSMALLOC': {'y', 'm'},
 }
+USB_DIRECT_FILES = {
+    Path('usr/lib/fnos-x5/fnos-x5-usb-direct'): 0o755,
+    Path('usr/lib/systemd/system/fnos-x5-usb-direct.service'): 0o644,
+    Path('usr/lib/udev/rules.d/80-fnos-x5-usb-direct.rules'): 0o644,
+    Path('usr/lib/udev/rules.d/90-fnos-x5-usb-network.rules'): 0o644,
+    Path('etc/NetworkManager/system-connections/fnos-x5-usb-direct.nmconnection'): 0o600,
+}
+USB_DIRECT_ASSETS = Path(__file__).with_name('usb_direct_assets')
 MASK_UNITS = (
     "resize-rootfs.service",
     "updatemgr.service",
@@ -108,13 +130,17 @@ def sha256(path: Path) -> str:
 
 def validate_product_kernel(config: Path) -> dict:
     """Catch observed native storage, sysinfo and Docker blockers before restore."""
+    return validate_kernel_options(config, PRODUCT_KERNEL_OPTIONS, 'native product')
+
+
+def validate_kernel_options(config: Path, required: dict, purpose: str) -> dict:
     values = dict(line.split('=', 1) for line in config.read_text().splitlines()
                   if line.startswith('CONFIG_') and '=' in line)
-    missing = [name for name, allowed in PRODUCT_KERNEL_OPTIONS.items()
+    missing = [name for name, allowed in required.items()
                if values.get(name) not in allowed]
     if missing:
-        raise ValueError('kernel lacks native product requirements: ' + ', '.join(missing))
-    return {name: values[name] for name in PRODUCT_KERNEL_OPTIONS}
+        raise ValueError(f'kernel lacks {purpose} requirements: ' + ', '.join(missing))
+    return {name: values[name] for name in required}
 
 
 def chown_root(path: Path) -> None:
@@ -126,6 +152,40 @@ def write_text(path: Path, text: str, mode: int = 0o644) -> None:
     path.write_text(text, encoding="utf-8")
     os.chmod(path, mode)
     run(["chown", "0:0", str(path)])
+
+
+def stage_x5_release(root: Path, release='v0.3.3', *, wifi_module=None, wifi_target=None) -> dict:
+    here = Path(__file__).parent
+    report = factory_release.stage(root, release, wifi_module, wifi_target, write_text)
+    for suffix in ('service', 'path'):
+        name = f'fnos-x5-quark-compat.{suffix}'
+        write_text(root / 'etc/systemd/system' / name, (here / 'compat_assets' / name).read_text())
+        link = root / 'etc/systemd/system/multi-user.target.wants' / name
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if not link.is_symlink() or os.readlink(link) != '../' + name:
+            link.symlink_to('../' + name)
+            run(['chown', '-h', '0:0', str(link)])
+    return report
+
+
+def stage_usb_direct(root: Path) -> None:
+    for relative, mode in USB_DIRECT_FILES.items():
+        path = _destination(root, relative)
+        if path.is_symlink():
+            raise ValueError(f'USB direct destination is a symlink: {relative}')
+        write_text(path, (USB_DIRECT_ASSETS / path.name).read_text(encoding='utf-8'), mode)
+
+
+def verify_usb_direct(root: Path, *, require_root_owner: bool = False) -> list[str]:
+    for relative, mode in USB_DIRECT_FILES.items():
+        path = _destination(root, relative)
+        expected = (USB_DIRECT_ASSETS / path.name).read_text(encoding='utf-8').encode('utf-8')
+        if path.is_symlink() or not path.is_file() or path.read_bytes() != expected:
+            raise ValueError(f'USB direct file differs from assembly input: {relative}')
+        info = path.stat()
+        if info.st_mode & 0o777 != mode or (require_root_owner and (info.st_uid, info.st_gid) != (0, 0)):
+            raise ValueError(f'USB direct file permissions or ownership differ: {relative}')
+    return [str(path) for path in USB_DIRECT_FILES]
 
 
 def copy_file(src: Path, dst: Path, mode: int | None = None) -> None:
@@ -382,13 +442,19 @@ def prepare_rootfs(
     write_text(
         root / "etc/fnos-x5/README.txt",
         "X5 adaptation guard files.\n"
-        "allow-auto-resize/allow-updatemgr do not exist: first-boot resize and\n"
-        "updatemgr are disabled by systemd ConditionPathExists drop-ins.\n"
-        "Source identity is kept in source-identity.txt; this is not a Rockchip board.\n",
+        "Vendor resize and update units are masked.\n"
+        "fnos-x5-root-expand.service grows the X5 system SD.\n"
+        "The source platform is recorded in source-identity.txt.\n",
     )
 
     # 6) Default-deny masks for update/resize; preserve the original units.
     unit_state = mask_boot_affecting_units(root)
+    write_text(root / root_expand.SCRIPT, Path(root_expand.__file__).read_text())
+    write_text(root / root_expand.UNIT, root_expand.UNIT_TEXT)
+    enabled = root / root_expand.ENABLED
+    enabled.parent.mkdir(parents=True, exist_ok=True)
+    enabled.symlink_to('../' + root_expand.UNIT.name)
+    run(['chown', '-h', '0:0', str(enabled)])
 
     # 7) Keep the source hostname and userspace; only the board identity changes.
     return {
@@ -476,7 +542,7 @@ def build_ext4(root: Path, dest: Path, size_bytes: int, fs_uuid: str) -> dict:
         raise RuntimeError("mke2fs not installed")
     run(
         [mke2fs, "-q", "-t", "ext4", "-F", "-U", fs_uuid, "-L", "fnos-x5-rootfs", "-m", "1", "-d", str(root), str(dest)],
-        timeout=1800,
+        timeout=7200,
     )
     dumpe2fs = shutil.which("dumpe2fs")
     info = run([dumpe2fs, "-h", str(dest)], timeout=120).stdout
@@ -750,7 +816,7 @@ def parse_reserved_memory(dtb: Path) -> list[dict]:
     return out
 
 
-def verify_final(image: Path, work: Path, expected_p1_sha256: str | None = None, expected_p2_sha256: str | None = None, expected_runtime: dict | None = None, expected_home_storage: dict | None = None, expected_native_media: dict | None = None, expected_native_photos: dict | None = None, expected_product_inputs: dict | None = None, expected_native_semantic768: dict | None = None) -> dict:
+def verify_final(image: Path, work: Path, expected_p1_sha256: str | None = None, expected_p2_sha256: str | None = None, expected_runtime: dict | None = None, expected_home_storage: dict | None = None, expected_native_media: dict | None = None, expected_native_photos: dict | None = None, expected_product_inputs: dict | None = None, expected_native_semantic768: dict | None = None, *, expect_usb_direct: bool = False, expected_release: str | None = None, wifi_target: Path | None = None) -> dict:
     """All critical checks read the final image, not staging.
 
     The p2 filesystem is mounted read-only through private-image fuse2fs at the
@@ -779,7 +845,9 @@ def verify_final(image: Path, work: Path, expected_p1_sha256: str | None = None,
         # fuse2fs fsyncs the image even for a read-only mount. A freshly
         # assembled multi-GiB image on the build server's USB HDD can take
         # several minutes to flush; do not abort that required durability step.
-        run([fuse2fs, "-o", f"ro,offset={P2_START_LBA * SEC}", str(image), str(mount)], timeout=900)
+        # Permit the unprivileged image builder to read root-only 0600/0700
+        # entries. fuse2fs still reports their stored uid/gid/mode for checks.
+        run([fuse2fs, "-o", f"ro,fakeroot,offset={P2_START_LBA * SEC}", str(image), str(mount)], timeout=900)
         mounted = True
         time.sleep(1)
         fstab = _read(mount / "etc/fstab")
@@ -940,6 +1008,17 @@ def verify_final(image: Path, work: Path, expected_p1_sha256: str | None = None,
         # Explicit masked-unit symlink check, independent of systemctl.
         checks["mask_symlinks"] = {u: (mount / "etc/systemd/system" / u).is_symlink() and os.readlink(mount / "etc/systemd/system" / u) == "/dev/null" for u in MASK_UNITS}
         checks["mask_symlinks_all"] = all(checks["mask_symlinks"].values())
+        expand_unit = mount / root_expand.UNIT
+        expand_script = mount / root_expand.SCRIPT
+        expand_link = mount / root_expand.ENABLED
+        checks["x5_root_expand_enabled"] = (
+            expand_unit.is_file() and expand_unit.read_text() == root_expand.UNIT_TEXT
+            and expand_script.is_file()
+            and expand_script.read_bytes() == Path(root_expand.__file__).read_bytes()
+            and expand_link.is_symlink()
+            and os.readlink(expand_link) == '../' + root_expand.UNIT.name
+            and not (mount / root_expand.DONE.relative_to('/')).exists()
+        )
         checks["masked_source_preserved"] = all((mount / "etc/fnos-x5/disabled-units" / u).is_file() for u in ("resize-rootfs.service", "updatemgr.service"))
         checks["old_negative_condition_absent"] = not any((mount / "etc/systemd/system" / u / "90-x5-guard.conf").exists() for u in ("resize-rootfs.service", "updatemgr.service"))
         checks["initrd_size_positive"] = 0 < initrd_size <= INITRD_MAX
@@ -949,7 +1028,7 @@ def verify_final(image: Path, work: Path, expected_p1_sha256: str | None = None,
             "initrd_gzip", "initrd_mountpoints", "initrd_busybox", "initrd_btrfs",
             "boot_scr_image", "boot_cmd_has_size_arg", "boot_cmd_fail_closed", "boot_cmd_no_colon", "boot_cmd_success_echo", "live_uboot_lmb_avoided",
             "boot_cmd_explicit_addrs", "boot_cmd_initrd_relocation", "boot_cmd_initrd_max", "initrd_size_positive", "masked_source_preserved", "old_negative_condition_absent", "busybox_uid0", "busybox_aarch64",
-            "image_arm64", "source_identity_kept", "all_units_masked", "mask_symlinks_all",
+            "image_arm64", "source_identity_kept", "all_units_masked", "mask_symlinks_all", "x5_root_expand_enabled",
             "core_services_retained", "load_ranges_no_overlap", "load_ranges_within_dram", "reserved_memory_avoided", "selected_dtb_matches", "boot_cmd_board_0302", "kernel_fdt_load_checked", "no_rk_artifacts",
         ]
         if expected_runtime is not None:
@@ -977,6 +1056,15 @@ def verify_final(image: Path, work: Path, expected_p1_sha256: str | None = None,
             checks["native_semantic768"] = verify_native_semantic768(mount, expected_native_semantic768, require_root_owner=True)
             checks["native_semantic768_verified"] = True
             critical.append("native_semantic768_verified")
+        if expect_usb_direct:
+            checks['usb_direct_files'] = verify_usb_direct(mount, require_root_owner=True)
+            checks['usb_direct_kernel_requirements'] = validate_kernel_options(
+                mount / 'boot/config-6.18.0', USB_DIRECT_KERNEL_OPTIONS, 'USB direct')
+            critical.extend(('usb_direct_files', 'usb_direct_kernel_requirements'))
+        if expected_release is not None:
+            checks['factory_release'] = factory_release.verify(mount, expected_release, wifi_target)
+            checks['factory_release_verified'] = True
+            critical.append('factory_release_verified')
         checks["critical"] = critical
         checks["all_pass"] = all(bool(checks[k]) for k in critical)
         checks["os"] = {"os_release": osrel, "trim_version_file": trim_ver, "trim_package": {"version": trim_pkg_version, "status": trim_status}}
@@ -1002,7 +1090,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--rootfs-size", default="12G")
     ap.add_argument("--rootfs-uuid", default=None)
     ap.add_argument("--source-image-sha256", required=True)
-    ap.add_argument("--release", default="r1")
+    ap.add_argument("--release", choices=('v0.3.2', 'v0.3.3'), default="v0.3.3")
+    ap.add_argument('--wifi-module', type=Path, help='patched AIC8800 module bound to --wifi-target')
+    ap.add_argument('--wifi-target', type=Path, help='reviewed kernel/original/patched Wi-Fi module digests')
     ap.add_argument("--runtime-sources", type=Path, help="pinned X5 runtime repositories; embed Wi-Fi firmware and codec/BPU libraries")
     ap.add_argument("--bpu-module", type=Path, help="exact reviewed legacy 6.18.0 BPU module; requires --runtime-sources")
     ap.add_argument("--home-acl-library", type=Path, help="embed household shared-data policy for native storage and application services")
@@ -1012,8 +1102,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--native-photos-assets", type=Path, help="embed pinned FaceID128 worker, model and Python runtime; requires --runtime-sources and --bpu-module")
     ap.add_argument("--product-inputs", type=Path, help="clean native app installers/model caches and automatic native installation after storage initialization")
     ap.add_argument("--native-semantic-cpu", action="store_true", help="record verified native 768D CPU default; do not install dormant BPU semantic payload")
+    ap.add_argument("--accel-profile", choices=("full", "runtime"), default="runtime",
+                    help="payload policy shared with the standalone FPK; runtime is the release default")
     ap.add_argument("--skip-restore", action="store_true")
     args = ap.parse_args(argv)
+    if args.release == 'v0.3.3' and (args.wifi_module is None or args.wifi_target is None):
+        ap.error('v0.3.3 requires --wifi-module and --wifi-target; no unpatched image will be labeled v0.3.3')
+    if args.release == 'v0.3.2' and (args.wifi_module is not None or args.wifi_target is not None):
+        ap.error('Wi-Fi hotfix inputs require --release v0.3.3')
     if args.bpu_module and not args.runtime_sources:
         ap.error("--bpu-module requires --runtime-sources")
     if args.native_media_library and not args.runtime_sources:
@@ -1033,6 +1129,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     kernel_requirements = (validate_product_kernel(args.x5_artifacts / 'config-6.18.0')
                            if args.product_inputs else None)
+    if kernel_requirements is None:
+        validate_kernel_options(args.x5_artifacts / 'config-6.18.0', USB_DIRECT_KERNEL_OPTIONS, 'USB direct')
     args.work.mkdir(parents=True, exist_ok=True)
     root = args.work / "rootfs"
     if not args.skip_restore:
@@ -1044,6 +1142,9 @@ def main(argv: list[str] | None = None) -> int:
     fs_uuid = args.rootfs_uuid or str(uuid.uuid4())
     log(f"rootfs UUID: {fs_uuid}")
     prep = prepare_rootfs(root, args.x5_artifacts, args.boot_cmd, args.source_image_sha256, fs_uuid)
+    stage_usb_direct(root)
+    prep['factory_release'] = stage_x5_release(root, args.release,
+                                             wifi_module=args.wifi_module, wifi_target=args.wifi_target)
     if kernel_requirements:
         prep['product_kernel_requirements'] = kernel_requirements
     if args.runtime_sources:
@@ -1071,12 +1172,14 @@ def main(argv: list[str] | None = None) -> int:
                      "etc/systemd/system/mediasrv.service.d"):
             chown_root(root / path)
     if args.native_photos_assets:
-        prep["native_photos"] = stage_native_photos(root, args.native_photos_assets)
+        prep["native_photos"] = stage_native_photos(root, args.native_photos_assets,
+                                                    profile=args.accel_profile)
         for path in ("usr/lib/fnos-x5", "usr/share/fnos-x5", "etc/fnos-x5",
                      "usr/trim/lib/ai_manager/com.trim.face_det/cp311/face_det.bin"):
             chown_root(root / path)
     if args.product_inputs:
-        prep["product_inputs"] = stage_product_inputs(root, args.product_inputs)
+        prep["product_inputs"] = stage_product_inputs(root, args.product_inputs,
+                                                       accel_profile=args.accel_profile)
         # Include every product drop-in and factory identity path, not only
         # the original timer. Preserve unrelated application data ownership.
         report = prep['product_inputs']
@@ -1104,10 +1207,11 @@ def main(argv: list[str] | None = None) -> int:
     p1info = build_fat(p1)
     outinfo = assemble_image(args.mbr, p1, p2, args.output)
     # A4: every critical check reads the final image/p2, not staging.
-    checks = verify_final(args.output, args.work, p1info["sha256"], p2info["sha256"], prep.get("platform_runtime"), prep.get("home_storage"), prep.get("native_media"), prep.get("native_photos"), prep.get("product_inputs"), prep.get('native_semantic768'))
+    checks = verify_final(args.output, args.work, p1info["sha256"], p2info["sha256"], prep.get("platform_runtime"), prep.get("home_storage"), prep.get("native_media"), prep.get("native_photos"), prep.get("product_inputs"), prep.get('native_semantic768'), expect_usb_direct=True, expected_release=args.release, wifi_target=args.wifi_target)
     manifest = {
         "schema": "fnos-x5-assembly/v2",
         "release": args.release,
+        "payload_profile": args.accel_profile,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "mode": "offline-private-image; fakeroot; final-p2 readback; no physical disk",
         "source": {
@@ -1142,7 +1246,7 @@ def main(argv: list[str] | None = None) -> int:
             "real board boot/network/SMB/upgrade not tested",
             ("X5 runtime embedded; native media/photos acceleration still requires integration"
              if args.runtime_sources else "X5 firmware files for optional wireless/GPU/BPU are not imported"),
-            "rootfs free space is fixed; no first-boot resize",
+            "X5 system SD first-boot expansion requires final-image board acceptance",
             "SPI Miniboot/U-Boot dependency not exercised",
         ],
         "note": "The candidate is Debian 12 userspace with fnOS trim 1.2.0701, not a fake ID=fnos os-release. Source R3S identity is retained under /etc/fnos-x5.",

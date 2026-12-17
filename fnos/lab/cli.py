@@ -187,7 +187,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--crash-at", choices=("writing", "reading"), help="fake-only process crash"
     )
-    run.add_argument("--boot-timeout", type=float, default=30.0)
+    run.add_argument("--boot-timeout", type=float, default=180.0)
     run.add_argument(
         "--cut-hold-seconds",
         type=int,

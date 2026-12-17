@@ -94,6 +94,14 @@ class ProductionRecoveryTests(unittest.TestCase):
     """
 
     def test_production_recovery_end_to_end_with_bound_receipts(self):
+        self.run_recovery([])
+
+    def test_panic_then_automatic_retry_cannot_pass_with_valid_identity(self):
+        self.run_recovery(["Starting kernel ...", "Internal error: Oops: 96000004",
+                           "Kernel panic - not syncing: Fatal exception",
+                           "Starting kernel ..."])
+
+    def run_recovery(self, prior_attempt):
         import hashlib
         import json
         from unittest import mock
@@ -156,7 +164,7 @@ class ProductionRecoveryTests(unittest.TestCase):
                 target_serial = "X5TEST0001"
                 cid = "a" * 32
                 boot_id = UID
-                boot_lines = [
+                boot_lines = prior_attempt + [
                     "Linux version 6.18.0",
                     "login:",
                     "root@x5:~# ",
@@ -306,6 +314,10 @@ class ProductionRecoveryTests(unittest.TestCase):
                     cold_boot_prepare_provider=context.prepare_cold_boot,
                     sleep=lambda _s: None,
                 )
+                if prior_attempt:
+                    self.assertEqual(state["status"], "failed")
+                    self.assertEqual(state["failure"]["code"], "unclean_boot")
+                    return
                 self.assertEqual(state["status"], "passed", state.get("failure"))
                 self.assertEqual(state["validation"]["candidate_id"], "test-candidate")
                 self.assertTrue(state["validation"]["runtime_identity"]["boot_id"])

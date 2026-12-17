@@ -1,36 +1,96 @@
-# v0.2.0 — RDK X5 U 盘 Basic 存储修复
+# 发布记录
 
-这一版修复了部分 RDK X5 上在飞牛界面创建 Basic 存储空间时的失败。GitHub 提供 X5 适配源码、Linux 6.18 内核源码和构建配置、修复补丁与校验文件。
+## v0.3.3 社区整合预览
 
-## 更新
+**启动勘误** 普通重启曾在内核 cgroup 清理时发生 panic，自动二次启动后恢复。本版普通重启稳定性验收未通过。[启动勘误](https://github.com/xuguosheng110/rdk-x5-fnos/blob/main/BOOT-ERRATA.md)
 
-- Linux 6.18.0 #5 启用 `CONFIG_MD_LLBITMAP=y`，让飞牛原生 `mdadm` 可以为 Basic 卷设置 lockless bitmap。
-- 回移上游 llbitmap 超时恢复补丁，等待超时后恢复内核引用计数。组装器会检查必需的 MD、RAID1 和 llbitmap 配置。
-- r16 沿用 v0.1.0 的应用和运行时构建输入。该版本的变化集中在存储内核及组装校验。
+- 保留 maxma615 的 PR #2/#3 提交：Type-C RNDIS、TF 系统分区上限 16 GiB、应用日志兼容、AIC8800 队列/时钟修复、关闭 Wi-Fi 省电、CPU 性能策略和原地回滚。
+- 补齐完整镜像与更新包的同源事务、旧驱动/脚本备份、精确内核目标和安全文件权限；README 参考 PR #1 的导航方式，保留 X5 实物封面。
+- 本板验证空白首次设置、TF 原生 Btrfs 创建、外置卷保留、原生相册自动 BPU、H.264/HEVC VPU、回滚/复升及正常/受控断电恢复。完整边界见 [TESTED.md](TESTED.md)。
+- 完整 XZ 约 2.48 GB，GitHub 提供五个镜像分卷。将 `merge-image.py` 和全部镜像 `.partNN` 放在同一目录，执行 `python3 merge-image.py`，或使用 `--download` 下载分卷；解压得到 `.img` 后整盘写入 TF。FPK 0.3.5 单独提供完整文件，无需拼接。源码 ZIP 不能烧录。
+- 普通用户使用完整镜像并在飞牛完成首次设置、创建/导入数据卷、选择应用位置即可。Wi-Fi 修复和运行组件在镜像内；原地更新包仅用于清单匹配的构建，不能按相同版本号混用不同内核。
+- 保留已知限制：本构建未独立测试 Windows RNDIS，贡献者另一块板仍有偶发重启记录，更广泛 USB 长测和未来相册/影视版本需要后续回归。未知原生哈希保留原生路径，不猜测性覆盖。
+- 镜像与各组件继续使用各自上游许可；匹配 Linux 6.18 源码、精确追加 Wi-Fi 补丁、配置及清单随版本提供。
 
-## 验证范围
+### 整合实现
 
-- 同一 #5 内核在真板通过 120 GB U 盘的原生 Basic/Btrfs 创建。128 MiB 测试文件写入回读成功，冷启动自动挂载后 SHA-256 一致。
-- r16 完整 SD 镜像通过写入、全量回读、首启、首次设置和已有 Basic 卷导入。同一 #5 内核的冷启动测试也验证了 2 TB 外置 ext4 盘的复挂和只读抽样。
-- 公开源码回归 162 项通过、1 项跳过，组装回归 10 项通过。超时恢复用例验证了模拟超时和正常完成两条分支。
+社区 PR #2/#3 已随 #4 合并并保留作者提交。本轮新镜像构建及真板验收已通过；实际公开文件和远端校验清单以 v0.3.3 Release 为准。
 
-全新 r16 镜像上的新建卷、双盘 ext4 RAID1 和真实超时故障注入待实测。早期 16 GB U 盘的掉线原因仍待定位。家庭共享权限提示及 v0.1.0 的应用兼容范围见 [真板测试记录](https://github.com/xuguosheng110/rdk-x5-fnos/blob/v0.2.0/TESTED.md)。
+- 完整镜像与更新包共用部署事务，先保存原版 helper/驱动，再配置 Wi-Fi/CPU 策略。禁止将缺少修复模块的镜像标记为 v0.3.3。
+- 新增精确内核及模块目标清单，完整镜像与对应更新包使用同一清单；原始 PR 的默认更新目标保持兼容。
+- 成品检查新增策略、回滚备份及状态目录验证；覆盖持锁竞争、中断后续跑、重复执行和回滚复升的回归测试。
 
-## 下载与构建
+- X5 的 AIC8800 驱动修复了固件命令超时后的锁释放错误，并在 D80 的 SDIO 初始化中应用芯片时钟上限。原地更新包会部署驱动，重启后生效。见 [内核构建说明](KERNEL.md#v033-aic8800-sdio-wi-fi-修复)。
 
-在 [v0.2.0 Release](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.2.0) 下载 `rdk-x5-fnos-v0.2.0-source.zip`、`rdk-x5-linux-6.18-storage-r16-source.tar.gz` 和 `SHA256SUMS`。附件为源码与构建材料。完整系统组装需要依法取得的 fnOS ARM 用户态及对应厂商运行库。
+- 默认关闭 AIC8800 省电（`ps_on=N`），保留 Wi-Fi。系统启动时将 CPU governor 设为 `performance`，保留内核频率上限和温控。回滚会移除这两项策略。
+- 提供独立 Python 更新包，可从已验证的 v0.3.2 镜像升级并回滚。安装前核对板型、内核、系统分区、fnOS 版本和旧脚本摘要。
+- 应用中心卸载应用时，夸克和 qBittorrent 的兼容服务可以忽略检查过程中消失的启动文件。实际应用兼容修复时会记入 systemd 日志。
+- 真板完成升级、回滚及复升。细节见 [TESTED.md](TESTED.md)。
 
-将下载文件放在同一目录后核对校验值。内核归档中的 `kernel-build-reference/` 包含实际构建配置、编译器版本和产物哈希。源码已经包含超时恢复补丁。
+# v0.3.2 RDK X5 fnOS
 
-```sh
-sha256sum -c SHA256SUMS
-tar -xzf rdk-x5-linux-6.18-storage-r16-source.tar.gz
-src="$PWD/fnos-storage-timeoutfix-20261111"
-out="$PWD/kernel-build"
-mkdir -p "$out"
-cp kernel-build-reference/config-6.18.0 "$out/.config"
-make -C "$src" O="$out" ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
-make -C "$src" O="$out" ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image dtbs modules
-```
+- 修复 qBittorrent 5.1.4 在应用中心停用后留下进程、重新启用报 `11000` 的问题。仅对已核对哈希的启动脚本改用应用私有日志目录。
 
-部署时配套使用同次构建的 Image、DTB、内核模块和 initramfs。镜像组装入口与输入格式见 [组装文档](https://github.com/xuguosheng110/rdk-x5-fnos/blob/v0.2.0/fnos/integration/image_assembly/README.md)。
+- 新增 Windows Type-C RNDIS 闪连，板端地址为 `192.168.128.10/24`。
+- 首次启动时系统分区最多扩展到 16 GiB，其余扇区保持未分配。
+- 夸克网盘 1.1.20 的共享日志目录不可写时回退到应用自己的日志目录，避免后台进程启动失败导致网关返回 502。兼容服务按原始启动脚本的 SHA-256 匹配，并监听安装和升级。
+
+# v0.3.1 RDK X5 fnOS 完整镜像
+
+> 以下保留 v0.3.1 草稿的设计与当时验收记录，不代表该草稿已经公开发布。本次下载请使用 v0.3.3 Release。
+
+v0.3.1 是首个附带完整系统镜像和独立加速包的版本，基于 r27 构建（fnOS ARM 1.2.0701，Linux 6.18.0），在 RDK X5 真板上完成验收。地瓜机器人与飞牛已确认再分发授权。
+
+## 相比 v0.3.0
+
+- 内核启用 `CONFIG_FHANDLE`，飞牛文件监控可以正常工作，新建的个人和团队文件夹会自动出现在 SMB 里。
+- 家庭存储权限库不再重复修改已符合策略的目录，修复团队文件夹权限保存失败。
+- 附带完整镜像 `rdk-x5-fnos-v0.3.1.img.xz`（5 个分卷）和加速包 `fnos-x5-accel-0.3.5-runtime.fpk`（3 个分卷）。每卷 512 MiB，便于在慢速网络下上传和下载。
+
+## 下载与合并
+
+把 `merge-image.py` 和全部 `.partNN` 分卷下载到同一目录，运行 `python3 merge-image.py`。脚本会逐卷核对 SHA-256，再合并出 `rdk-x5-fnos-v0.3.1.img.xz` 和 `fnos-x5-accel-0.3.5-runtime.fpk`，并核对整体 SHA-256。加 `--download` 参数可以自动下载分卷。合并后解压 XZ，再把 `.img` 写入 microSD。
+
+| 文件 | 字节 | SHA-256 |
+| --- | --- | --- |
+| rdk-x5-fnos-v0.3.1.img.xz | 2,612,850,028 | `59e6a7f8af809d2d8a2e692b384335843aa5227e0925b3ef3857adb853c15791` |
+| 解压后 .img | 13,157,531,648 | `2387a3a5c14d0908346fd41db9527bd56fd3f75a392d135d13dbfdec42847efe` |
+| fnos-x5-accel-0.3.5-runtime.fpk | 1,301,594,067 | `da8fc1a064fcdea991d976fca4693bd48badd62ba9f6215845b1ab5a4b3bb2b3` |
+| rdk-x5-linux-6.18-r26-source.tar.gz | 269,834,983 | `8eafd1d48d55b3cdcba7df643db099091d872b9aa9d152557c99bfe34a37a72c` |
+
+分卷校验值见 `parts.json` 和 `SHA256SUMS`。
+
+## r27 真板验收
+
+通过：原生首次设置、导入两块已有外置卷、新建个人与团队文件夹自动 SMB 共享（SMB 3.1.1 读写、改名、删除）、匿名与未知用户隔离、Wi-Fi 网页配置、相册与影视一键安装、0.3.5 加速包应用中心安装、影视 H.264/HEVC VPU 转码、热重启后应用、数据卷、共享、无线和原图哈希保持。
+
+待复验：新上传照片的 BPU 人脸自动索引。上传成功，但验收窗口内定时人脸任务未完成（r26 起已列为待复验）。已有照片的 BPU 人脸任务在 r25/r26 上验证通过。
+
+
+# v0.3.0 RDK X5 fnOS 适配源码
+
+基于 fnOS ARM 1.2.0701 和 Linux 6.18.0。r25 通过 50 项镜像检查及 X5 真板回归。独立加速模块 0.3.5 已在 r25 经应用中心全新安装并重启复测。系统镜像与加速包的字节数和校验值见 [release.json](release.json)。
+
+## 本版更新
+
+- 首次设置由用户创建管理员信息。系统 microSD 首启自动扩容。
+- 支持飞牛网页配置无线网络，重启后自动重连。
+- 在原生页面创建 USB 存储空间或导入已有飞牛卷，可从独立客户端访问 SMB。
+- 相册人脸检测与 FaceID128 向量使用 X5 BPU，中文语义搜索沿用官方 CPU 路径。
+- 影视支持 H.264 和 HEVC 硬件编解码，修复短片片尾切清晰度复用旧分片的问题。
+- 独立 ARM64 FPK 从应用中心上传，已验证全新安装、卸载还原、0.3.3 至 0.3.4 升级及热重启恢复，0.3.4 至 0.3.5 升级也已通过。0.3.5 在处理模型前核对原生相册版本，保持未知版本的应用运行状态，并恢复失败升级前的文件属主。
+- 原生相册和影视同版本重装后，照片、视频和应用库保留，已知版本加速自动恢复。影视卸载后需在系统设置重新授权原视频目录。
+
+安装步骤与 TODO 见 [README.md](README.md)，真板证据见 [TESTED.md](TESTED.md)，内核来源见 [KERNEL.md](KERNEL.md)。
+
+本次公开资产为适配源码、对应 Linux 6.18 源码和校验文件。完整镜像和含第三方载荷的 FPK 待确认相应再分发许可。项目原创代码、Linux 内核与其他第三方组件各自使用其适用许可证，见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
+### 原生应用与数据放在哪里
+
+r25 真板上，飞牛原生相册和影视的程序及应用内部数据库使用系统分区。所选外置卷存放照片、视频、原生应用元数据和相册模型，独立 0.3.5 加速 FPK 的应用目录也安装到了外置卷。影视的原生安装行为见 [飞牛官方安装说明](https://help.fnnas.com/articles/v1/media/media_install)。
+
+### 外置盘长测与冷启动
+
+r25 的 117 GB USB 测试卷完成 20 GiB 大文件和 128 个小文件的读写复核。Mac 用 SMB 3.1.1 完成 574 轮独立读写；与板端读写并行超过 2 小时。关机后冷启动，两块外置卷使用原 UUID 自动挂载。148 个测试文件的哈希和元数据一致，2 TB 卷原有的 608 张照片和 10 段视频哈希一致。
+
+内核日志记录到 15 条 MD 位图等待告警。试验窗口内未发现块设备 I/O 错误、只读重挂载或崩溃。r26 真板的新建个人共享已自动导出。团队共享的权限保存与自动导出在临时载入修复后通过，随后验证集成镜像。

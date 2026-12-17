@@ -1,189 +1,262 @@
 <h1 align="center">
-  <img src="docs/assets/readme-banner.svg" alt="RDK X5 × fnOS" width="100%">
+  <img src="docs/assets/readme-banner.jpg" alt="RDK X5 × fnOS，配有 RDK X5 实物与飞牛 Logo" width="100%">
 </h1>
 
 <p align="center">
-  <strong>用 RDK X5，搭建你的家庭 NAS。</strong><br>
+  <strong>用 RDK X5 搭建家庭 NAS</strong><br>
   文件共享 · 智能相册 · 影音服务 · BPU / VPU 硬件加速
 </p>
 
 <p align="center">
-  <a href="https://github.com/xuguosheng110/rdk-x5-fnos/releases"><img src="https://img.shields.io/github/v/release/xuguosheng110/rdk-x5-fnos?style=flat-square&amp;label=release&amp;color=eb7434" alt="最新公开版本"></a>
-  <img src="https://img.shields.io/badge/platform-RDK_X5-263549?style=flat-square" alt="平台：RDK X5">
-  <img src="https://img.shields.io/badge/arch-ARM64-263549?style=flat-square" alt="架构：ARM64">
+  <a href="https://github.com/xuguosheng110/rdk-x5-fnos/releases/latest"><img alt="稳定版 v0.3.1" src="https://img.shields.io/badge/stable-v0.3.1-147a63?style=flat-square"></a>
+  <img alt="v0.3.3 整合预览" src="https://img.shields.io/badge/preview-v0.3.3-f59e0b?style=flat-square">
+  <img alt="平台 RDK X5 ARM64" src="https://img.shields.io/badge/platform-RDK%20X5%20ARM64-263554?style=flat-square">
+  <img alt="Linux 6.18.0" src="https://img.shields.io/badge/Linux-6.18.0-6d4aff?style=flat-square">
 </p>
 
 <p align="center">
   <a href="#下载与安装">下载与安装</a> ·
-  <a href="#已验证功能">功能进展</a> ·
   <a href="#日常使用与常见问题">使用帮助</a> ·
+  <a href="#加速模块">相册与影视加速</a> ·
+  <a href="#todo">进展与计划</a> ·
   <a href="https://github.com/xuguosheng110/rdk-x5-fnos/issues">问题反馈</a>
 </p>
 
----
-
-**RDK X5 × fnOS** 是面向 RDK X5 的飞牛 fnOS ARM 社区适配项目。项目补充启动、网络、存储及 BPU / VPU 适配，让开发板可以运行飞牛的 Web 桌面、应用中心、相册和影视服务，用于家庭文件共享、照片整理与影音播放。
-
-> **版本说明**：[v0.2.0](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.2.0) 提供适配源码与存储修复资料；已公开的完整系统镜像见 [v0.1.0 家庭共享版](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.1.0)。内核归档及下载说明以对应 Release 页面为准。
-
-## 已验证功能
-
-以下应用结果来自 **v0.1.0 真板验收**。完整测试条件与结果见 [TESTED.md](TESTED.md)。
-
-| 功能 | 已验证内容 |
-| --- | --- |
-| **启动与网络** | SD 镜像烧录及全量回读校验；有线 Web / SMB；Wi-Fi 原生配置与受控冷启动自动重连。 |
-| **文件与共享** | 文件上传、下载、回收站恢复、SMB 读写及原生备份。 |
-| **相册 · BPU** | 官方人脸检测、106 点关键点、FaceID128 与人物分组；冷启动后分组保留。 |
-| **影视 · VPU** | H.264 / HEVC 渐进式 8-bit、4:2:0 SDR 样本硬件解码与编码。 |
-| **应用与容器** | 原生应用升级、非 root 应用与容器跨 UID 共享读写。 |
-| **WebDAV** | 数据卷缓存、冷启动自动挂载、排队上传服务崩溃后恢复与远端校验。 |
-
-**加速范围**：人脸模型使用 BPU；中文语义搜索和视频缩放仍使用 CPU。10-bit、HDR、4:4:4 等未支持格式保留软件回退，不承诺全格式硬件转码或 4K60。
-
-### v0.2.0 存储修复进展
-
-- **已验证**：Linux 6.18.0 #5 在原测试系统上通过 120 GB U 盘 Basic / Btrfs 创建、读写及冷启动复挂校验；r16 完整镜像通过烧录回读、首启和已有 Basic 卷导入。
-- **待验证**：全新 r16 系统的空白盘新建卷、双盘 ext4 RAID1 与真实超时故障注入。早期 16 GB U 盘持续读写掉线的原因仍待定位。
-
-详见 [修复说明](RELEASE_NOTES.md) 与 [存储测试记录](docs/storage-create-validation.md)；下载材料与内核归档状态见 [v0.2.0 Release](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.2.0)。
-
 ## 下载与安装
 
-### 1. 选择版本
+第一次搭建家庭 NAS，建议选 **v0.3.1 稳定版和独立 USB 数据盘**。想测试 TF 单卡存储或 Type-C 闪连，再选预览版。**v0.3.3 已出现重启时内核崩溃，暂不推荐日常部署。**
 
-| 版本 | 内容与入口 |
-| --- | --- |
-| **镜像**<br>v0.1.0 | [下载家庭共享版](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.1.0)。Release 正文提供完整镜像的百度网盘入口；GitHub 附件提供源码与校验资料。 |
-| **源码**<br>v0.2.0 | [下载适配源码与存储修复](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.2.0)，内核归档获取方式见 Release。构建需另行准备同版本 fnOS ARM 用户态、RDK BSP、厂商运行库与模型，见 [组装文档](fnos/integration/image_assembly/README.md)。 |
+| 用途 | 下载 | 安装说明 |
+| --- | --- | --- |
+| 家庭 NAS | [v0.3.1 稳定版](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.3.1) | [独立数据盘](#稳定版安装) |
+| 体验 TF 单卡、闪连 | [v0.3.3 预览版](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.3.3) | [整卡安装](#完整版安装) · [已知启动故障](BOOT-ERRATA.md) |
+| 已装配套系统，单独安装加速模块 | [0.3.5 FPK](https://github.com/xuguosheng110/rdk-x5-fnos/releases/download/v0.3.3/fnos-x5-accel-0.3.5-runtime.fpk) | [兼容范围与回滚](#加速模块) |
 
-**源码 ZIP 不能直接烧录。** 以下步骤适用于完整系统镜像；当前公开的 v0.1.0 镜像不包含后续 v0.2.0 存储修复。第三方组件的使用范围见 [许可说明](THIRD_PARTY.md)。
+系统镜像和加速包分别编号。只升级相册或影视加速时，先核对应用兼容范围，无需为 FPK 重刷系统。下载 GitHub 分卷时，请用**同一个 Release** 里的合并脚本。仓库主分支中的脚本对应预览版。
 
-### 2. 准备硬件
+## 稳定版安装
 
-| 准备项 | 要求与建议 |
-| --- | --- |
-| 板卡 | **RDK X5**；其他 ARM 板卡不在本项目适配范围内。 |
-| 系统卡 | SD 卡，建议 **32 GB 或以上**；烧录会覆盖卡内原有内容。 |
-| 数据盘 | 独立 USB 存储设备；已有数据先备份，系统卡不能当作待格式化的数据盘。 |
-| 网络与供电 | 首次启动建议使用有线网络；使用符合 RDK 官方要求的电源，多盘或机械硬盘需考虑独立供电。 |
+**家庭 NAS 推荐 v0.3.1（r27）**。准备一张至少 32 GB 的 microSD 和一个独立 USB 数据盘。该版在 RDK X5 上验证了网页首设、Wi-Fi、SMB、相册 BPU 人脸加速和影视 VPU 转码。[下载稳定版](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.3.1)
 
-### 3. 校验并烧录
+1. 从[百度网盘稳定版目录](https://pan.baidu.com/s/19a2GZmZF53fxANQznGT59A?pwd=5pwq)下载完整的 `rdk-x5-fnos-v0.3.1.img.xz`。也可下载 GitHub 的[稳定版合并脚本](https://github.com/xuguosheng110/rdk-x5-fnos/releases/download/v0.3.1/merge-image.py)，在空目录运行 `python3 merge-image.py --download`，自动下载、校验并合并分卷。
+2. 解压镜像，选中目标 microSD 写卡。把系统卡装入 X5，接上网线并上电。在路由器找到板卡 IP，打开 `http://板卡IP:5666/` 创建管理员。
+3. 进入「存储空间管理」创建空盘存储空间或导入已有飞牛卷，再从欢迎页启用相册和影视。独立加速包 0.3.5 可通过「应用中心 → 手动安装」装到所选外置卷。[稳定版使用手册、测试范围和 TODO](https://github.com/xuguosheng110/rdk-x5-fnos/blob/v0.3.1/README.md)
 
-1. 从对应 Release 页的下载入口获取完整镜像，并下载 `SHA256SUMS`，核对文件的 SHA-256。
-2. 解压 `.xz`，得到整盘 `.img`，使用整盘镜像烧录工具写入 **系统 SD 卡**。
-3. 完成后按工具提示校验，再将系统卡装回板卡。
+## 社区预览版
 
-> **核对目标盘**：烧录会覆盖所选磁盘。请确认选中的是 X5 系统 SD 卡，不要写入数据盘。
+> **v0.3.3 社区整合预览。** 纳入用户 PR 的 Type-C 闪连、TF 单卡存储、Wi-Fi 修复和可回滚更新。完整镜像已在 X5 验证空白首次设置、原生存储创建、相册 BPU、影视 VPU、升级回滚及受控断电恢复。下载以 [v0.3.3 Release](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.3.3) 实际公开文件为准；本版保留已说明的硬件与应用版本边界。
 
-<details>
-<summary><strong>进阶：通过 U-Boot 将 SD 卡映射到电脑</strong></summary>
+> **启动勘误** 本板有一次普通重启发生内核 panic，自动再次启动后才恢复网络和存储。需要可靠重启的部署请暂缓使用本预览。[启动勘误](https://github.com/xuguosheng110/rdk-x5-fnos/blob/main/BOOT-ERRATA.md)
 
-RDK X5 已有 U-Boot 时，可经串口执行：
+## v0.3.3 原地更新
 
-```text
-ums 0 mmc 1
-```
+普通用户直接烧录完整镜像，Wi-Fi 修复、CPU 策略和回滚基线已在系统内，无需通过 SSH 补装。独立更新包只适用于精确匹配的内核及原模块；社区 PR 原 v0.3.2 构建与本候选的内核摘要不同，不能混用同名版本的包。r27/v0.3.1 也不是本更新包的直接更新目标。以 [release.json](release.json) 的摘要和适用范围为准。
 
-在电脑上核对映射出的设备确为板卡 SD 卡，再进行整盘写入。`ums 0 mmc 0` 对应 eMMC，不是本版本已验证的 SD 部署目标。
+完整镜像的 XZ 约 2.48 GB，独立加速 FPK 约 1.30 GB。GitHub 提供镜像分卷、`merge-image.py` 和 `parts.json`；FPK 为完整单文件。校验值见 [release.json](release.json) 和 Release 的 `SHA256SUMS`。本轮通过 47 项相关测试、Linux 回归 219 项（另 7 项跳过）和 53 项成品检查，真板范围见下方验收表。开发者维护方法见 [原地更新说明](fnos/integration/in_place_update/README.md)。
 
-</details>
+## 完整版安装
 
-### 4. 首次启动
+以下步骤适用于 v0.3.3 社区预览。
 
-1. 接入网络并上电，在路由器设备列表中找到 X5 的 IP。
-2. 浏览器打开 **`http://板卡IP:5666/`**，按页面引导创建自己的账号。
-3. 选择存储卷与应用位置：**已有飞牛数据卷选择挂载**；在空白盘上创建空间会清除所选盘的数据。
-4. 等待相册、影视及所需模型准备完成，再选择媒体目录；模型准备需要网络和时间。Wi-Fi 可在原生网络页面配置。
+1. 下载对应版本的完整系统 `.img` 或 `.img.xz`，先核对 SHA-256；`.xz` 解压后按容量确认目标 TF 卡，再整盘写入。整盘烧录会重建系统卡分区，卡内已有存储空间和应用数据请先备份；外置数据盘不作为烧录目标。GitHub 分卷需先按该 Release 的说明合并；源码 ZIP 不能直接烧录。
+2. 将 TF 卡装入 X5 后上电。首次启动会将系统分区扩展到最多 16 GiB，剩余容量留给存储空间管理。已有较大系统分区不会被缩小。
+3. 接上网线，在路由器中查看板卡 IP，打开 `http://板卡IP:5666/`。Windows 也可使用 Type-C RNDIS 闪连：网卡设为 `192.168.128.1/24`，访问 `http://192.168.128.10:5666/`；本轮 Mac 只验证设备枚举，Windows 客户端结果另见贡献者 PR。
+4. **完成飞牛原生首次设置。** 点击「开始 NAS 之旅」，由用户自行填写设备名、
+   管理员账号和密码，阅读并确认协议后进入桌面。本项目不预置用户账号、密码、
+   照片、Wi-Fi 或远程访问凭据。
+5. 在「系统设置 → 存储空间管理」选择 TF 卡的剩余空间，创建存储空间。也可以使用独立 USB 数据盘。需要联网安装应用时，在「网络设置」连接 Wi-Fi，或接入有线网络。
+6. **安装相册和影视。** 在飞牛欢迎页选择一键安装，安装位置选择刚创建的数据卷。安装完成后，在相册中选择照片目录。
+   影视在「系统设置 → 应用 → 影视 → 访问权限」授权视频目录，再添加媒体库。
+   独立加速模块的安装、更新和回滚见下文。
 
-已验证的日常功能无需通过 SSH 手动打补丁或部署 AI 模型。通用镜像不预置固定 IP、个人密码、Wi-Fi 凭据或开发 SSH 密钥。
+官方参考资料：[RDK SD 卡烧录](https://developer.d-robotics.cc/rdk_x_doc/Quick_start/system-burn/burn-sd-card) ·
+[飞牛首次设置](https://help.fnnas.com/articles/v1/start/install-os) ·
+[飞牛存储空间](https://help.fnnas.com/articles/v1/volume/create) ·
+[飞牛影视](https://help.fnnas.com/articles/v1/media/media_install)。
 
 ## 日常使用与常见问题
 
-| 操作 | 入口 |
+| 我想做什么 | 在哪里操作 |
 | --- | --- |
-| Web 桌面 | 浏览器访问 `http://板卡IP:5666/`。 |
-| 磁盘管理 | 系统设置 → 存储空间管理。 |
-| Windows 共享 | 创建共享文件夹并启用 SMB 后，在资源管理器地址栏输入 `\\板卡IP`。 |
-| macOS 共享 | Finder → 连接服务器，输入 `smb://板卡IP`。 |
-| 相册与影视 | 从应用中心安装或打开应用，在原生界面选择数据目录。 |
+| 打开飞牛 | 访问 `http://板卡IP:5666/`，首次使用时自行创建管理员。 |
+| 添加硬盘 | 系统设置 → 存储空间管理。已有飞牛卷优先导入，空盘才选择新建。 |
+| 访问共享文件 | 先启用 SMB 并共享目录。Windows 资源管理器输入 `\\板卡IP`，macOS Finder 连接 `smb://板卡IP`。 |
+| 启用相册与影视 | 选好可写数据卷后从欢迎页安装，再分别选择照片目录、授权影视媒体库。 |
+| 排查加速问题 | 先核对[应用版本](#当前版本与硬件加速)，再看[模块安装与更新](#加速模块)。 |
 
-<details>
-<summary><strong>“权限未适配”是否影响使用？</strong></summary>
+**刷好后找不到设备？** 首次启动优先接网线，在路由器查看新地址。换卡后不会继承旧 Wi-Fi 和管理员账号。预览版的 Windows 闪连步骤见[完整版安装](#完整版安装)。
 
-本版采用家庭共享读写策略，已测文件、相册、影视、备份及应用共享路径可用。该提示保留；本版不提供原生 Windows ACL v2 逐用户隔离，**请勿执行权限转换**。系统目录和账号认证仍受保护。
+**磁盘可见但没有可选安装路径？** 在[外置存储](#外置存储)确认数据卷已挂载、可写并选为应用安装位置。看到已有分区或数据时，先确认内容和备份，避免误选“创建存储空间”。
 
-它与“创建存储空间失败”是两个独立问题，不能通过权限转换解决后者。
+**手里只有源码 ZIP 或 FPK？** 写卡需要完整的 `.img`。请先下载镜像，合并全部分卷并解压 `.xz`。FPK 在进入飞牛后通过应用中心安装。
 
-</details>
+## 使用示例
 
-<details>
-<summary><strong>无法创建存储空间怎么办？</strong></summary>
+- **家庭文件共享**。在飞牛的「系统设置 → 文件共享协议」里打开 SMB，登录另一台电脑时使用你在飞牛里创建的账号。Windows 资源管理器输入 `\\板卡IP`，macOS 的 Finder 选择「前往 → 连接服务器」，输入 `smb://板卡IP`。共享列表以飞牛文件管理的设置为准。本版在新建的 TF 数据卷上通过 SMB 3.1.1 验证了创建、改名、读写和删除，受控断电再开机后仍能读回校验文件。
+- **整理家庭照片**。先在相册选择外置卷上的照片目录，再用「上传 → 上传照片」导入一小批照片。在「人物」里查看分组。已验证版本用 BPU 做人脸检测和 FaceID128 特征提取，中文语义搜索用官方 CPU 模型。
+- **在浏览器看视频**。给影视授权外置卷上的视频目录并创建媒体库。用 H.264 或 HEVC 样片试播，手动切到 480p 或 720p 可以走已验证的转码路径。选择「原画」时，播放器可能直接播放文件。
 
-记录镜像版本、板卡型号、U 盘型号与容量、已有分区情况，以及完整错误信息，通过 [Issues](https://github.com/xuguosheng110/rdk-x5-fnos/issues) 反馈。提交前去掉密码、令牌和私人文件名，不要反复格式化试错。
+## 当前版本与硬件加速
 
-`main` 已包含存储修复进展，但全新 r16 系统的空白盘新建卷与多设备兼容性仍在验证。详见 [存储测试记录](docs/storage-create-validation.md)。
-
-</details>
-
-<details>
-<summary><strong>找不到板卡 IP，或无法打开桌面？</strong></summary>
-
-先接有线网络，在路由器 DHCP / 设备列表中找到 X5，再访问 `http://板卡IP:5666/`。不同板卡或重装后的地址可能变化，不要照搬开发机地址。通用镜像没有预置管理员密码，首次安装需在页面创建账号。
-
-</details>
-
-<details>
-<summary><strong>系统如何更新？</strong></summary>
-
-升级前保存数据与配置，使用本项目后续经过验证的镜像。为保留 X5 启动链，通用系统自动更新、无人值守升级及不匹配的启动固件更新已禁用；请勿直接升级通用 fnOS 内核或启动固件。
-
-</details>
-
-## 使用范围与已知限制
-
-- **家庭共享**：数据卷不提供 Windows ACL v2 逐用户权限隔离；保留“权限未适配”提示，请勿执行权限转换。
-- **存储兼容性**：新建卷、多品牌 USB 存储、热插拔及 RAID 仍有待验证项；已有卷的读写不能代替空白盘创建验收。
-- **可靠性**：已测受控关机后的冷启动与服务恢复；未完成意外断电、长期稳定性和所有第三方应用验收，不承诺正在写入或未上传的数据突然断电无损。
-
-具体进展与后续安排见 [TESTED.md](TESTED.md) 和 [TODO.md](TODO.md)。
-
-## 开发与贡献
-
-欢迎反馈兼容性问题、补充实测结果或提交改进。开始前请阅读 [测试指南](TESTING.md)、[真板结果](TESTED.md) 与 [开发计划](TODO.md)；离线测试通过不能替代真板验收。
-
-<details>
-<summary><strong>源码导航与构建说明</strong></summary>
-
-| 路径 | 内容 |
+| 项目 | 本次 v0.3.3 整合预览 |
 | --- | --- |
-| [`fnos/integration/image_assembly`](fnos/integration/image_assembly) | 离线镜像组装、原生服务适配与首次启动准备。 |
-| [`fnos/integration/native_media`](fnos/integration/native_media) | 原生多媒体桥接。 |
-| [`fnos/integration/native_photos`](fnos/integration/native_photos) | 人脸、相册适配及模型来源。 |
-| [`fnos/integration/acceleration`](fnos/integration/acceleration) | 共享存储与 BPU / VPU 辅助代码。 |
-| [`fnos/lab`](fnos/lab) / [`fnos/integration/hardware`](fnos/integration/hardware) | 开发者设备核验、串口、烧录与诊断工具。 |
-| [`fnos/tests`](fnos/tests) / 各子目录 `tests` | 离线回归测试。 |
-| [`patches`](patches) / [`fnos/patches`](fnos/patches) | 内核与上游组件补丁。 |
+| 基础系统 | fnOS ARM 1.2.0701；Linux 6.18.0，内核 Image SHA-256 `044539fb…d741` |
+| 完整镜像 | PR4 RC1，XZ 约 2.48 GB；系统分区最多 16 GiB，TF 剩余空间由飞牛创建数据卷 |
+| 相册 | `trim.photos 0.9.14`；人脸检测、关键点和 FaceID128 使用 X5 BPU；原生新上传自动任务已验证 |
+| 中文语义检索 | 沿用官方 CPU 路径；图像与文本 ONNX 共约 1.05 GB |
+| 影视 | `trim.media 0.9.8-1`；原生 H.264 / HEVC 转码，实际 VPU 编解码通道已验证 |
+| 独立模块 | `fnos-x5-accel 0.3.5`，约 1.30 GB，与此前已验收 FPK 字节一致；完整镜像包含对应运行组件 |
+| 系统更新包 | 仅接受清单中的精确内核及原 Wi-Fi 模块；本板回滚、复升及重启已验证 |
 
-仓库公开适配层，不包含私有实验室日志、账号、模型二进制或第三方完整 rootfs，不能仅靠本仓库独立重建完整闭源系统。构建时需按组装器要求提供依法取得的同版本组件；内核源码快照与上游 BSP 精确提交的对应关系仍待核实。
+完整校验值、输入来源和版本边界见 [release.json](release.json)。
 
-实验室工具不是普通用户安装的必需步骤，使用前必须绑定自己的设备，不能照搬实验室设备路径。`merge-image.py` 与 `parts.json` 对应 v0.1.0；子目录文档包含历史开发记录，发布范围以对应 Release 和测试记录为准。
+<details>
+<summary>展开 v0.3.0 历史版本匹配记录</summary>
+
+[v0.3.0 历史发布页与适配源码](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.3.0)。
+
+## v0.3.0 版本匹配（历史记录）
+
+| 项目 | v0.3.0 |
+| --- | --- |
+| 系统版本 | `0.3.0`（已发布适配源码） |
+| 基础 fnOS | `1.2.0701` ARM |
+| 内核 | Linux `6.18.0`；配置 SHA-256 `bee5f998…ebf20` |
+| 镜像 | r25 候选，原始 `.img` SHA-256 `0926654f…3112d`，逻辑大小 13,157,531,648 bytes |
+| 加速模块 | `fnos-x5-accel` 构建 `0.3.5`，系统版本 `0.3.0`，1.30 GB，FPK SHA-256 `da8fc1a0…bb2b3` |
+| 相册 | `trim.photos 0.9.14` 兼容路径；未知版本保留原生路径 |
+| 影视 | `trim.media 0.9.8-1` 兼容路径；未知版本保留原生路径 |
+| 适配源码 | r25，构建来源及真板实测见 [release.json](release.json) |
+
+系统镜像和模块必须来自同一版本目录。不要混用 v0.2.0 镜像、其他内核或
+未知版本的相册/影视二进制；模块遇到未知原生哈希会保留原生路径并报告
+`unknown_native`，不会猜测性覆盖。详细变更见 [RELEASE_NOTES.md](RELEASE_NOTES.md)，
+内核/config 来源见 [KERNEL.md](KERNEL.md)。
+
 
 </details>
 
-## 官方资料与参考项目
+## 外置存储
 
-| 资料 | 入口 |
+可以把独立 USB 盘建成可写数据卷，v0.3.3 预览版也可以在首次启动后用 TF 卡剩余空间建卷。希望把大文件留在 USB 盘时，请在创建存储空间、安装应用和选择照片目录这三步核对卷名。
+
+- 未选好可写数据卷时，自动部署会等待。建好卷并选为应用或相册的存储位置后，系统继续准备模型。
+- 空 USB 盘由用户在原生界面创建空间；创建会清空所选盘，必须按型号、容量
+  和分区事实核对。
+- 已有飞牛数据卷优先使用原生导入/挂载，不执行本项目自制的格式化或覆盖。
+- 117 GB 测试卷的网页卸载曾提示占用。让飞牛仅停止页面列出的文件监控后，卸载
+  成功。点击「去挂载」恢复原卷，并通过读写校验。其他卷和应用保持在线。
+- **安装包和相册模型可以位于不同的卷。** 独立加速包安装到应用中心选定的卷。相册的共享模型缓存跟随原生应用记录的卷。在本次真板上，加速包安装在 USB 盘，相册沿用 TF 数据卷上的缓存。相册和影视自身的程序、部分数据库仍在系统分区，请给系统分区留出空间。
+- 已知风险：部分 USB/xHCI 组合在持续读写或重枚举时会掉线；`emergency_ro`
+  表示超级块只读，不能仅看 VFS 的 `rw`。出现异常先停止写入、保留现场，
+  再按原生流程恢复，不要盲目重启或重建卷。
+
+## 加速模块
+
+完整镜像会在用户完成原生设置并选择可写数据卷后准备应用与加速。相册和影视程序由飞牛放在系统分区，应用元数据、模型缓存和照片/视频跟随所选数据卷；本轮选择 TF 存储空间 3 后已自动完成配置。新账户在相册引导中选择备份位置并保留默认 AI 开关即可；原生上传后的识别在实测中约延迟 2 分钟启动。本次新镜像的原生上传已自动完成人脸任务，检测与 FaceID128 worker 实际使用 BPU。r27 另保留了应用重启、新账户默认 AI 和普通账户读写的验证记录。Wi-Fi 驱动和 CPU 策略随完整镜像部署，使用与该镜像绑定的更新包维护。
+
+配套模块可从飞牛网页「应用中心 → 手动安装」安装，格式为 ARM64 `.fpk`，构建版本
+`0.3.5`，系统版本 `0.3.0`。它提供相册人脸检测/关键点/FaceID128 的
+worker、模型和原生入口适配，影视 VPU 编解码适配库、启动器和 drop-in，以及
+与完整镜像同源的离线 Python/模型缓存。
+
+应用中心已验证 0.3.4 全新安装、卸载恢复原生影视播放器、0.3.3 升级到 0.3.4
+及热重启后的巡检。0.3.4 经应用中心升级到 0.3.5 成功，升级后两个应用运行，
+定时巡检正常。
+
+0.3.5 含三个人脸 BPU 模型，共 19.2 MB。官方语义检索使用 CPU 模型，图像与文本
+编码 ONNX 共约 1.05 GB，连同飞牛人脸兼容模型和分词文件保留在离线包中。
+
+重装相册或影视时，在飞牛卸载窗口选择「仅卸载，保留数据在原存储空间」，再安装
+对应的兼容版本。加速巡检由系统定时执行，通常在数分钟内识别已知版本并恢复适配。
+影视卸载会撤销原视频目录授权，即使保留了媒体库。重装后若显示「没有访问权限」，
+在「系统设置 → 应用 → 影视 → 访问权限」重新授权原目录。
+
+更新/回滚边界：
+
+- 重复安装：文件哈希一致时返回 `already_installed`，不重写文件。
+- 低空间：写入前计算新增、备份和 64 MiB 余量；不足直接失败。
+- 中途失败：按事务备份逆序恢复，半成品删除，状态为 `failed`。
+- 升级：只替换仍属于模块的旧文件；保留首次卸载备份，失败恢复升级前状态。
+- 未知相册/影视版本：保留原生可用路径，标记 `unknown_native`；不降低版本
+  检查、不重编译、不删除用户数据。
+- 卸载：只删除模块创建的文件或恢复模块备份；用户照片、索引、数据库、
+  人物分组和停用偏好不删除。
+- 模块不写内核/驱动/固件，不执行网络下载或 `pip install`；生命周期需要
+  root 写受审系统路径，安装完成后不保留常驻提权进程。
+
+### TODO
+
+- [x] 完整镜像与更新包共用精确 Wi-Fi/CPU 目标清单及可回滚事务。
+- [x] 新镜像空白首次设置、TF 原生创建、SMB 和两块原数据卷导入。
+- [x] 相册后装自动配置与新图 BPU；原生 H.264 / HEVC VPU 转码。
+- [x] 回滚、复升后的两次重启，以及 CP5 s2 受控断电开机，均在一次启动内恢复服务。
+- [ ] 修复 V1.0 板在网页配置无线后首次启动发生的内核 panic，并用完整串口记录复验。
+- [x] GitHub 已公开预览镜像分卷、完整 FPK、匹配内核源码、更新包和启动勘误，21 项附件已核对服务端摘要。
+- [ ] 百度网盘同步完整镜像、模块、源码和校验文件，并验证远端下载。
+- [ ] 本构建的独立 Windows RNDIS 客户端复验。
+- [ ] 跟踪贡献者 V0.1 板的偶发重启失联和接收缓冲分配告警。V1.0 板完成 450 MiB 无线接收，平均 11.44 MiB/s，两端 SHA-256 一致。详情见 [无线测试记录](TESTED.md)。
+- [ ] 在更多 USB 控制器上验证长期读写和挂载占用。
+- [ ] 新相册/影视版本发布后更新兼容清单并做跨版本回归；未知哈希保留原生路径。
+
+## 真板验收
+
+本轮使用同一块 X5 和同一匹配内核，2026-11-23 实测：
+
+| 项目 | v0.3.3 PR4 RC1 结果 |
 | --- | --- |
-| 飞牛使用与帮助 | [官网](https://www.fnnas.com/) · [帮助中心](https://help.fnnas.com/) · [官方论坛](https://club.fnnas.com/) |
-| RDK 硬件与社区 | [RDK 官方文档](https://developer.d-robotics.cc/rdk_doc/) · [地瓜社区](https://forum.d-robotics.cc/) |
-| RDK 构建与 BSP | [x5-rdk-gen](https://github.com/D-Robotics/x5-rdk-gen) · [x5-manifest](https://github.com/D-Robotics/x5-manifest) |
-| 人脸模型参考 | [D-Robotics/faceid](https://github.com/D-Robotics/faceid) · [模型来源清单](fnos/integration/native_photos/model-sources.json) |
-| Linux 内核基线 | [Linux 6.18](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tag/?h=v6.18)；不包含本项目全部 X5 BSP 改动。 |
-| ARM NAS 适配参考 | [ophub/fnnas](https://github.com/ophub/fnnas)（第三方项目） |
+| 通用首次设置 | 设备名、管理员和两次密码四项为空；无预置普通用户、SSH 主机密钥或 root 登录公钥 |
+| TF 与外置存储 | 系统分区 16 GiB；飞牛原生创建约 12.95 GB Btrfs TF 数据卷；既有 2 TB ext4、117 GB Btrfs 原 UUID 保留 |
+| 无线页面 | 原生页面扫描、填写 SSID/密码并创建连接；删除临时联网配置后，首轮启动 panic，自动二次启动后无线与 Web/SSH 恢复 |
+| SMB | 新 TF 卷经独立 SMB 3.1.1 客户端完成创建、读回摘要、改名、修改和删除；断电开机后测试文件摘要一致 |
+| 相册 | 原生网页上传新图，自动完成人脸任务；检测和 FaceID128 worker 实际持有 BPU 设备；未手动触发 AI |
+| 影视 | H.264 480p、HEVC 720p 转码播放至片尾附近，无浏览器播放错误；内核观察到实际 VPU 解码和编码通道 |
+| 更新和回滚 | 回滚后加载原 Wi-Fi 模块、`ps_on=Y`、`schedutil`；复升后加载修复模块、`ps_on=N`、`performance`；三卷测试文件摘要保持 |
+| 受控断电恢复 | 正常关机达到内核 Power down 后，仅 CP5 s2 断电 5 秒再上电；三卷、应用和无线网络恢复 |
+| Type-C | Mac 实际枚举到 RDK X5 fnOS USB Ethernet；贡献者另有 Windows RNDIS 联网记录，本构建未独立测试 Windows 客户端 |
 
-## 许可与声明
+写卡保留源文件摘要、介质身份、全长度写入和刷盘记录，按维护者要求跳过整卡物理回读。相册算法准确率及既有 CPU CLIP 结论没有重复跑一轮；本轮核对的是完整镜像、后装应用与重启后的接入链路。
 
-原创独立适配代码与文档按 [MIT License](LICENSE) 发布；已有 SPDX、第三方版权和上游衍生代码保留原许可证。Linux、飞牛系统、D-Robotics 库与模型分别遵循各自条款，详见 [第三方组件与许可](THIRD_PARTY.md) 和 [飞牛最终用户许可协议](https://fnnas.com/terms)。
+<details>
+<summary>展开 r24 / r25 等历史基线与独立 FPK 安装记录</summary>
 
-本项目由社区维护，不是飞牛或地瓜官方发行版，也不代表厂商支持与背书。
+| 项目 | 真板实测结果 |
+| --- | --- |
+| 首次设置、自动扩容 | 原生首次设置字段为空。32 GB 系统卡首启扩至 29.5 GiB，热重启后容量保持。 |
+| 有线、无线、SMB | 飞牛网页配置 Wi-Fi。独立无线客户端成功访问，重启后自动重连。Mac 经 SMB 读取已有共享目录。 |
+| 外置存储 | 已有 ext4/Btrfs 卷由原生界面导入，重启后自动挂载。117 GB USB 盘通过网页新建 Basic/Btrfs，读写校验通过。热重启后新卷自动挂载，继续通过读写校验。 |
+| 相册 | 原生上传和人物分组通过。真板记录到人脸检测与 FaceID128 使用 BPU，中文语义检索沿用官方 CPU 路径。 |
+| 影视 | 原生 H.264、HEVC 转码播放通过，内核计数确认 VPU 编解码。短 HEVC 片尾切到 720p 在升级前通过三次，升级并重启后复测通过。 |
+| 独立 FPK | r25 经应用中心全新安装 0.3.5，热重启后巡检恢复。r24 上的 0.3.4 全新安装、重启巡检、卸载播放器还原通过。0.3.3 至 0.3.4 原生升级及重启后回归通过。 |
+| 原生应用重装 | 相册 0.9.14、影视 0.9.8-1 原生卸载保留数据，分别重装同版本。608 张照片和 10 个测试视频清单及哈希一致。人物页正常，影视重新授权目录后硬件转码恢复。 |
+
+r24 和 r25 均实测 117 GB USB 盘在原生网页新建 Basic/Btrfs，热重启后自动挂载。r25 的同一新 UUID 在重启前后各通过 16 MiB 读写校验。完整证据范围见 [TESTED.md](TESTED.md)。
+
+</details>
+
+### 社区贡献
+
+感谢 [maxma615](https://github.com/maxma615) 提交 [#2](https://github.com/xuguosheng110/rdk-x5-fnos/pull/2) 的 Type-C、单卡存储与应用兼容改进，以及 [#3](https://github.com/xuguosheng110/rdk-x5-fnos/pull/3) 的 Wi-Fi 修复和可回滚更新。本轮集成分支保留这些提交及作者信息。[#1](https://github.com/xuguosheng110/rdk-x5-fnos/pull/1) 的导航和移动端阅读思路也用于本页，封面继续使用 X5 实物与飞牛 Logo。
+
+## 源码、协议与分发范围
+
+本仓库公开的是 X5 适配层、镜像组装辅助、原生相册/影视适配和独立模块源码；
+不包含用户照片、索引数据库、私钥、凭据、远程访问配置、开发协调日志、未采用
+的模型或构建垃圾。镜像和模块中的 fnOS 用户态、Linux、D-Robotics 运行库/模型
+分别适用其上游许可；本项目原创适配代码采用 [MIT License](LICENSE)，第三方
+边界见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
+维护者已确认本版本 fnOS 与 D-Robotics 组件的再分发许可。分发保留各组件原有
+许可证、版权和归属；内核 GPL 对应源码随版本提供，原创适配层的 MIT 许可范围
+见 [LICENSE](LICENSE)，第三方组件范围见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
+源码暂存和逐文件来源见 [SOURCE-MAP.md](SOURCE-MAP.md)。v0.2.0 历史版本及
+旧镜像入口保留在 Git 历史/Release 中，不与本候选混用。
+
+[飞牛帮助中心](https://help.fnnas.com/) · [飞牛论坛](https://club.fnnas.com/) ·
+[RDK 社区](https://forum.d-robotics.cc/) · [RDK BSP](https://github.com/D-Robotics/x5-rdk-gen) ·
+[问题反馈](https://github.com/xuguosheng110/rdk-x5-fnos/issues)
+
+这是社区适配项目，不代表飞牛或 D-Robotics 官方背书。封面素材来自
+[Switch Science 的 RDK X5 产品页](https://www.switch-science.com/products/10500)
+和 [飞牛官网](https://fnnas.com/)。
