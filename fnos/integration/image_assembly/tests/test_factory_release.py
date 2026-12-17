@@ -2,13 +2,14 @@
 from pathlib import Path
 from contextlib import contextmanager
 import hashlib
+import json
 import os
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from fnos.integration.image_assembly import assemble, factory_release
+from fnos.integration.image_assembly import assemble, factory_release, stability_image
 from fnos.integration.in_place_update import update, build
 
 
@@ -51,6 +52,44 @@ class FactoryReleaseTests(unittest.TestCase):
                      patch.object(factory_release.os, 'lchown'), patch.object(assemble, 'run')):
             mock.start()
             self.addCleanup(mock.stop)
+
+    def test_unrecognized_input_never_reaches_dtb_editor(self):
+        with patch.object(stability_image.subprocess, 'run') as editor:
+            with self.assertRaisesRegex(ValueError, 'input DTB'):
+                stability_image.build_dtb(b'unknown board')
+            editor.assert_not_called()
+
+    def test_v034_rejects_personalized_sources(self):
+        for name in ('etc/machine-id', 'etc/passwd'):
+            (self.root / name).write_text('')
+        stability_image.check_factory(self.root)
+        (self.root / 'etc/passwd').write_text('someone:x:1000:1000::/home/someone:/bin/sh')
+        with self.assertRaisesRegex(ValueError, 'personal'):
+            stability_image.check_factory(self.root)
+        (self.root / 'etc/passwd').write_text('')
+        (self.root / 'etc/machine-id').write_text('not blank')
+        with self.assertRaisesRegex(ValueError, 'machine'):
+            stability_image.check_factory(self.root)
+        (self.root / 'etc/machine-id').write_text('')
+        connection = self.root / 'etc/NetworkManager/system-connections/home'
+        connection.parent.mkdir(parents=True)
+        connection.write_text('personal profile')
+        with self.assertRaisesRegex(ValueError, 'network'):
+            stability_image.check_factory(self.root)
+
+    def test_v034_profile_is_pinned_to_reviewed_image(self):
+        info = json.loads((Path(__file__).resolve().parents[4] / 'release.json').read_text())
+        self.assertEqual(info['boot']['sd_max_hz'], 50000000)
+        self.assertIs(info['boot']['linux_spi_nand'], False)
+        self.assertEqual(info['base_image_sha256'], stability_image.PARENT)
+        change = info['factory_delta'][str(factory_release.BOARD_DTB)]
+        self.assertEqual(change['old'], factory_release.expected_dtb('v0.3.3'))
+        self.assertEqual(change['new'], factory_release.expected_dtb('v0.3.4'))
+        self.assertNotEqual(change['new'], change['old'])
+        for filename in ('product_bootstrap.py', 'media_web.py'):
+            payload = Path(stability_image.__file__).with_name(filename)
+            metadata = info['factory_delta'][str(stability_image.LIB / filename)]
+            self.assertEqual(metadata['new'], digest(payload.read_bytes()))
 
     def test_v034_cannot_reuse_legacy_dtb_or_updater(self):
         assemble.stage_x5_release(self.root, wifi_module=self.module, wifi_target=self.manifest)

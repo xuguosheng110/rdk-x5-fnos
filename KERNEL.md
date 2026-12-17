@@ -1,5 +1,18 @@
 # Linux 6.18 kernel builds for RDK X5 fnOS
 
+## v0.3.4 boot profile
+
+The kernel binary, initrd, boot script and Wi-Fi driver are unchanged from PR4 RC1.
+The exact source archive below is also included with v0.3.4. The two device tree
+changes live in [stability_image.py](fnos/integration/image_assembly/stability_image.py).
+They apply only to the selected X5 V1.0 DTB. The builder checks the input and
+output hashes and the final root filesystem. It takes a **disposable file copy**
+of the blank v0.3.3 image, the original factory report, the Wi-Fi target and a
+new output directory. Never provide the original image or a block device.
+Linux build dependencies include fuse2fs, fusermount3, device-tree-compiler,
+u-boot-tools, util-linux, binutils, file, cpio and gzip. The output DTB has SHA-256
+`fdea37f2d51b413d4596537640f960484d9510417a17da509409216cd89e66d9`.
+
 ## v0.3.3 matching source bundle
 
 The [v0.3.3 Release](https://github.com/xuguosheng110/rdk-x5-fnos/releases/tag/v0.3.3)
