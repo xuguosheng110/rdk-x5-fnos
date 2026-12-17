@@ -49,3 +49,33 @@ class MediaWebTests(unittest.TestCase):
                 index.write_bytes(updated_index)
                 self.assertEqual(media_web.reconcile(root, enabled=True), 'unknown_index')
                 self.assertEqual(index.read_bytes(), updated_index)
+
+    def test_reviewed_native_player_never_receives_the_legacy_patch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            target = root / 'usr/local/apps/@appcenter/trim.media'
+            link = root / media_web.APP_TARGET
+            link.parent.mkdir(parents=True)
+            link.symlink_to(target, target_is_directory=True)
+            index = target / 'static/index.html'
+            player = index.parent / 'assets/reviewed.js'
+            player.parent.mkdir(parents=True)
+            index.write_bytes(b'new player index')
+            player.write_bytes(b'native quality control')
+            hashes = (media_web._digest(index.read_bytes()), player.name,
+                      media_web._digest(player.read_bytes()))
+            before = [p.stat().st_ino for p in (index, player)]
+            with patch.object(media_web, 'NATIVE_PLAYER', hashes):
+                for enabled in (True, False, True):
+                    self.assertEqual(media_web.reconcile(root, enabled=enabled), 'native_verified')
+                self.assertEqual(before, [p.stat().st_ino for p in (index, player)])
+                player.write_bytes(b'changed')
+                self.assertEqual(media_web.reconcile(root, enabled=True), 'unknown_player')
+                self.assertEqual(player.read_bytes(), b'changed')
+                player.unlink()
+                self.assertEqual(media_web.reconcile(root, enabled=True), 'unknown_player')
+                elsewhere = root / 'other.js'
+                elsewhere.write_bytes(b'native quality control')
+                player.symlink_to(elsewhere)
+                self.assertEqual(media_web.reconcile(root, enabled=True), 'unknown_player')
+                self.assertEqual(index.read_bytes(), b'new player index')

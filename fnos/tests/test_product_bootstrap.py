@@ -123,6 +123,39 @@ class ProductBootstrapTests(unittest.TestCase):
             raise AssertionError(command)
         return subprocess.CompletedProcess(command, rc, output, '')
 
+    def test_media_start_error_survives_volume_loss_and_retries_only_media(self):
+        self.mount_volume()
+        self.installed.update(runtime.APPS)
+        self.running.update(runtime.APPS)
+        self.fail_start = True
+        boot = runtime.Bootstrap(self.root, self.runner)
+        compat = {name: {'status': 'supported'} for name in ('photos', 'media')}
+        applied = {'status': 'installed', 'changed': ['usr/lib/mediasrv']}
+        with (patch.object(runtime.product_accel, 'compat_status', return_value=compat),
+              patch.object(runtime.Bootstrap, 'repair_accel', return_value=applied),
+              patch.object(runtime.product_ai_defaults, 'check_binary'),
+              patch.object(runtime.product_ai_defaults, 'ensure_postgres_access', return_value={}),
+              patch.object(runtime.media_web, 'reconcile', return_value={}),
+              patch.object(runtime.time, 'time', return_value=1000) as clock):
+            failed = boot.repair_runtime()
+            self.assertEqual(failed['status'], 'runtime_reload_pending')
+            self.assertEqual(failed['restart_policy']['trim.media']['attempts'], 1)
+            self.assertEqual(self.running, {'trim.photos'})
+            applied['changed'] = []
+            (self.root / 'proc/self/mountinfo').write_text('')
+            self.assertEqual(boot.repair_runtime()['status'], 'waiting_for_native_data_volume')
+            self.mount_volume()
+            self.fail_start = False
+            self.assertEqual(boot.repair_runtime()['status'], 'runtime_reload_pending')
+            self.assertNotIn('trim.media', self.running)
+            clock.return_value = 1301
+            recovered = boot.repair_runtime()
+            self.assertEqual(recovered['status'], 'runtime_ready')
+            self.assertFalse(recovered['reload_pending'])
+            self.assertEqual(self.running, set(runtime.APPS))
+            self.assertEqual([c for c in self.calls if c[0] in ('stop', 'start')],
+                             [['stop', 'trim.media'], ['start', 'trim.media'], ['start', 'trim.media']])
+
     def test_emergency_readonly_volume_is_not_ready(self):
         for options in ('rw,relatime,emergency_ro', 'ro,relatime'):
             with self.subTest(options=options):
@@ -145,6 +178,8 @@ class ProductBootstrapTests(unittest.TestCase):
         health = self.root / 'var/lib/fnos-x5/accel/module-health.json'
         health.parent.mkdir(parents=True)
         for status, owned in (('installed', True), ('waiting_for_native_apps', True),
+                              ('installed_reload_pending', True),
+                              ('installed_waiting_for_native_data_volume', True),
                               ('uninstalled', False), ('uninstalled_with_preserved_changes', False)):
             health.write_text(json.dumps({'status': status}))
             self.assertEqual(runtime._module_owned(self.root), owned, status)

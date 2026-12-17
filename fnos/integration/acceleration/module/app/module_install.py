@@ -8,6 +8,8 @@ native Photos/Media apps, change a kernel, or touch user photos/indexes.
 from __future__ import annotations
 
 import argparse
+import fcntl
+from functools import wraps
 import hashlib
 import json
 import os
@@ -582,24 +584,35 @@ def _reload_if_running(root, apps, state):
     """At most one reload per app; failures are recorded for the timer."""
     bootstrap = product_bootstrap.Bootstrap(root)
     reasons = []
+    policies = bootstrap.reload_state()
     for name in apps:
-        if bootstrap.cli('status', name) != 'running':
-            state.setdefault('stopped', []).append(name)
-            continue
-        try:
-            bootstrap.cli('stop', name, timeout=120)
-            bootstrap.cli('start', name, timeout=120)
-            if bootstrap.cli('status', name) != 'running':
-                state.setdefault('reload_failed', []).append(name)
-                reasons.append(name + ': start failed; timer backoff will retry')
-            else:
-                state.setdefault('reloaded', []).append(name)
-        except Exception as error:
+        outcome = bootstrap.reload_once(name, policies, reason='module installation')
+        if outcome in ('stopped', 'reloaded'):
+            state.setdefault(outcome, []).append(name)
+        else:
             state.setdefault('reload_failed', []).append(name)
-            reasons.append(name + ': ' + str(error))
+            reasons.append(name + ': ' + outcome)
+    bootstrap.save_health({'status': 'runtime_ready'}, policies)
     return reasons
 
 
+def _exclusive_lifecycle(operation):
+    """A package transaction and either runtime timer share one lock."""
+    @wraps(operation)
+    def locked(root, *args, **kwargs):
+        directory = product_bootstrap.Bootstrap(root).state_dir
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with (directory / 'lock').open('a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return {'status': 'blocked', 'code': 'runtime_busy',
+                        'recovery': '正在巡检或更新，请稍后重试'}, 2
+            return operation(root, *args, **kwargs)
+    return locked
+
+
+@_exclusive_lifecycle
 def install(root, package_root, *, upgrade=False, require_complete=True):
     root = Path(root)
     package_root = Path(package_root)
@@ -747,7 +760,7 @@ def install(root, package_root, *, upgrade=False, require_complete=True):
                    if app_state[name] == 'Installed'
                    and compat_state[name.removeprefix('trim.')]['status'] == 'supported']
         failures = _reload_if_running(root, running, result)
-        if failures:
+        if failures and result['status'] == 'installed':
             result['status'] = 'installed_reload_pending'
             result['recovery'] = '; '.join(failures)
     except Exception as error:
@@ -759,12 +772,16 @@ def install(root, package_root, *, upgrade=False, require_complete=True):
     return result, 0
 
 
+@_exclusive_lifecycle
 def uninstall(root):
     root = Path(root)
     state_dir = product_accel.safe_path(root, PERSIST)
     runtime = _uninstall_runtime_files(root, state_dir)
     web = media_web.reconcile(root, enabled=False)
     result = product_accel.uninstall_bundle(root)
+    if result['status'] in ('uninstalled', 'uninstalled_with_preserved_changes'):
+        # Never carry permission to resume an old stop across an uninstall.
+        product_bootstrap.Bootstrap(root).save_health({'status': 'uninstalled'}, {})
     if result['status'] == 'uninstalled':
         _remove_bundle_pointer(root)
     result['runtime'] = runtime
@@ -809,14 +826,42 @@ def status(root):
     checks['timer_active'] = active
     result = {**accel, 'health': health, 'checks': checks,
               'recovery': '重新安装模块或运行 product_bootstrap --repair-runtime'}
-    if accel.get('status') == 'not_installed' and health.get('status') in (
-            'waiting_for_native_apps', 'installed_waiting_for_native_data_volume'):
-        result['status'] = health['status']
+    pending = ('waiting_for_native_apps', 'installed_waiting_for_native_data_volume',
+               'installed_reload_pending', 'installed_repair_required')
+    if accel.get('status') in ('installed', 'not_installed'):
+        if health.get('status') in pending:
+            result['status'] = health['status']
+            result['recovery'] = health.get('recovery', result['recovery'])
+        # A newer timer report can supersede an installation-time wait.
+        report = product_bootstrap.Bootstrap(root).state_dir / 'runtime-health.json'
+        try:
+            if report.stat().st_mtime_ns >= (state_dir / HEALTH).stat().st_mtime_ns:
+                latest = json.loads(report.read_text())
+                current = {
+                    'runtime_ready': accel['status'],
+                    'waiting_for_native_data_volume': 'installed_waiting_for_native_data_volume',
+                    'runtime_reload_pending': 'installed_reload_pending',
+                    'reloading': 'installed_reload_pending',
+                    'repair_required': 'installed_repair_required',
+                    'compat_unknown': 'compat_unknown',
+                    'not_installed': 'waiting_for_native_apps',
+                }.get(latest.get('status'))
+                if current:
+                    result['status'] = current
+                    result['runtime_status'] = latest['status']
+                    result['pending_reloads'] = latest.get('pending_reloads', [])
+                    if current == 'installed':
+                        result.pop('recovery', None)
+        except (OSError, ValueError):
+            pass
+    if accel.get('status') == 'installed' and accel.get('mismatches'):
+        result['status'] = 'installed_repair_required'
+        result['recovery'] = '检测到已安装文件变化，请等待兼容性检查，未知版本保留原生文件'
     if accel.get('status') == 'installed' and (
             not all(value for key, value in checks.items() if key != 'timer_active')
             or active is False):
         result['status'] = 'installed_repair_required'
-        result['recovery'] = '持久化修复链路不完整：重新安装模块；' + result['recovery']
+        result['recovery'] = '持久化修复链路不完整，请重新安装模块'
     return result
 
 
