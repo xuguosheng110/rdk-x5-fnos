@@ -40,6 +40,7 @@ class RuntimeIdentityTests(unittest.TestCase):
     def capture(self):
         return identity.capture_receipt(self.process, self.command, self.endpoint, self.log, 'cpu', self.receipt)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux /proc process identity")
     def test_actual_popen_child_identity_and_launch_log_are_sufficient_without_proc_argv(self):
         self.capture()
         original = Path.read_bytes
@@ -52,12 +53,14 @@ class RuntimeIdentityTests(unittest.TestCase):
         self.assertEqual(result['num_threads_onnx'], 1)
         self.assertEqual(result['model'], str(self.model))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux /proc process identity")
     def test_socket_peer_mismatch_rejected(self):
         self.capture()
         with patch.object(identity, 'peer_pid', return_value=self.process.pid + 1):
             with self.assertRaisesRegex(ValueError, 'peer'):
                 identity.validate_receipt(self.receipt, 'cpu', self.endpoint)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux /proc process identity")
     def test_process_restart_or_foreign_controller_rejected(self):
         self.capture()
         data = json.loads(self.receipt.read_text())
@@ -69,6 +72,7 @@ class RuntimeIdentityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'controller'):
                 identity.validate_receipt(self.receipt, 'cpu', self.endpoint)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux /proc process identity")
     def test_changed_model_or_startup_log_rejected(self):
         self.capture()
         self.model.write_bytes(b'other model')
@@ -79,6 +83,7 @@ class RuntimeIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'startup'):
             identity.validate_receipt(self.receipt, 'cpu', self.endpoint)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux /proc process identity")
     def test_append_only_logs_allowed_but_unconfirmed_threads_are_not(self):
         self.capture()
         with self.log.open('a') as stream:

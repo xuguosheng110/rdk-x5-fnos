@@ -75,6 +75,9 @@ class SerialCapture:
     def wait_for_new(self, pattern: str, timeout: float, since: int) -> bool:
         raise NotImplementedError
 
+    def text_since(self, since: int) -> str:
+        raise NotImplementedError
+
     def boot_evidence(
         self, since: int, *, expected_kernel: str | None = None
     ) -> BootEvidence:  # pragma: no cover - interface
@@ -136,6 +139,11 @@ class FakeSerialCapture(SerialCapture):
 
     def cursor(self) -> int:
         return len(self.lines)
+
+    def text_since(self, since: int) -> str:
+        if not 0 <= since <= len(self.lines):
+            raise SerialFailure("serial_cursor_invalid", "invalid serial cursor")
+        return "\n".join(self.lines[since:])
 
     def on_power_on(self) -> None:
         self.power_on_count += 1
@@ -304,7 +312,7 @@ class PosixSerialCapture(SerialCapture):
         with self._lock:
             return self._buffer.decode("utf-8", errors="replace")
 
-    def _text_since(self, since: int) -> str:
+    def text_since(self, since: int) -> str:
         with self._lock:
             if since < 0 or since > len(self._buffer):
                 raise SerialFailure("serial_cursor_invalid", "invalid serial cursor")
@@ -327,7 +335,7 @@ class PosixSerialCapture(SerialCapture):
             raise SerialFailure("serial_not_started", "serial listener was not started")
         deadline = self.clock() + max(0.0, timeout)
         while True:
-            if re.search(pattern, self._text_since(since)):
+            if re.search(pattern, self.text_since(since)):
                 return True
             if self.clock() >= deadline:
                 return False
@@ -336,7 +344,7 @@ class PosixSerialCapture(SerialCapture):
     def boot_evidence(
         self, since: int, *, expected_kernel: str | None = None
     ) -> BootEvidence:
-        text = self._text_since(since)
+        text = self.text_since(since)
         new_bytes = len(text.encode("utf-8"))
         match = KERNEL_PATTERN.search(text)
         kernel = match.group(1) if match else None
@@ -409,6 +417,9 @@ class SessionSerialCapture(SerialCapture):
 
     def cursor(self) -> int:
         return self.session.cursor()
+
+    def text_since(self, since: int) -> str:
+        return self.session.text_since(since)
 
     def wait_for_new(self, pattern: str, timeout: float, since: int) -> bool:
         if not self.started:

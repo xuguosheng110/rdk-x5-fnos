@@ -328,7 +328,7 @@ def classify_state(text: str) -> str:
     for line in reversed(lines):
         if re.fullmatch(r"(Hobot>|=>)", line):
             return STATE_UBOOT
-        if re.fullmatch(r"login:", line):
+        if re.match(r"^(?:[\w.-]+ )?login:(?:\s|$)", line):
             return STATE_LINUX_LOGIN
         if re.search(r"[#$]$", line) and not line.startswith(("U-Boot", "NOTICE")):
             return STATE_LINUX_SHELL
@@ -486,6 +486,7 @@ class SerialSession:
         self.opened_at = ""
         self.state = STATE_UNKNOWN
         self._text = ""
+        self._text_base = 0
         self._epoch = 0
         self._receipts: dict[str, CommandReceipt] = {}
         self._last_rx_mono: float | None = None
@@ -532,12 +533,20 @@ class SerialSession:
         self._countdown_mono = None
         self._countdown_epoch = None
 
+    def _append_text(self, chunk: str) -> None:
+        # Absolute decoded-character positions remain valid after eviction.
+        # A full X5 boot with one automatic retry can exceed 256 KiB.
+        limit = 1 << 20
+        combined = self._text + chunk
+        self._text_base += max(0, len(combined) - limit)
+        self._text = combined[-limit:]
+
     def _note_rx(self, data: bytes, *, allow_state_change: bool = False) -> None:
         if not data:
             return
         self._last_rx_mono = self.clock()
         chunk = data.decode("utf-8", "replace")
-        self._text = (self._text + chunk)[-262144:]
+        self._append_text(chunk)
         now = self.clock()
         if COUNTDOWN_MARKER in chunk:
             self._countdown_mono = now
@@ -554,12 +563,12 @@ class SerialSession:
         return self._text
 
     def text_since(self, cursor: int) -> str:
-        if cursor < 0 or cursor > len(self._text):
+        if cursor < self._text_base or cursor > self.cursor():
             raise SessionRefused("invalid serial cursor")
-        return self._text[cursor:]
+        return self._text[cursor - self._text_base:]
 
     def cursor(self) -> int:
-        return len(self._text)
+        return self._text_base + len(self._text)
 
     def on_power_on(self) -> None:
         """Power was restored: old prompts/receipts are no longer evidence."""
@@ -679,7 +688,7 @@ class SerialSession:
             chunk = self.transport.read(min(0.2, max(0.0, deadline - self.clock())), 65536)
             if chunk:
                 data.extend(chunk)
-                self._text = (self._text + chunk.decode("utf-8", "replace"))[-262144:]
+                self._append_text(chunk.decode("utf-8", "replace"))
                 self._last_rx_mono = self.clock()
         output = clean_terminal_output(data.decode("utf-8", "replace"))
         if "UMS" not in output or "LUN" not in output:
@@ -873,7 +882,7 @@ class SerialSession:
             chunk = self.transport.read(min(0.2, max(0.0, deadline - self.clock())), 65536)
             if chunk:
                 data.extend(chunk)
-                self._text = (self._text + chunk.decode("utf-8", "replace"))[-262144:]
+                self._append_text(chunk.decode("utf-8", "replace"))
                 self._last_rx_mono = self.clock()
                 if POWERDOWN_RE.search(normalize_terminal_text(
                     data.decode("utf-8", "replace")
