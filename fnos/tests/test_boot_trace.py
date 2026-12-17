@@ -16,6 +16,16 @@ class BootTraceTests(unittest.TestCase):
             log = "Starting kernel ...\r\n" + banner + "trim login: [  32.2] eth0: Link is Up"
             self.assertTrue(assess(log)["single_clean_boot"])
 
+    def test_bootrom_checksum_retry_and_dfu_are_not_clean_boot(self):
+        good = "NOTICE:  BL1: Booting BL2\nStarting kernel ...\ntrim login:"
+        self.assertTrue(assess(good)["single_clean_boot"])
+        for line, reason in (("ERROR:   Failed to checksum image id=1 (-97)", "bl2_checksum"),
+                             ("NOTICE:  DFU Start...", "bootrom_dfu")):
+            with self.subTest(line=line):
+                result = assess(line + "\n" + good)
+                self.assertFalse(result["single_clean_boot"])
+                self.assertIn(reason, result["reasons"])
+
     def test_retries_and_incomplete_boot(self):
         for log in ("Starting kernel ...\nStarting kernel ...\ntrim login:",
                     "Linux version 6.18\nLinux version 6.18\nlogin:",

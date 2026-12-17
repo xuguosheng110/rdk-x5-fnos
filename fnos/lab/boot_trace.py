@@ -37,6 +37,10 @@ def assess(text: str) -> dict:
     rom, handoff, linux = stages
     positions = [m.start() for stage in stages for m in stage]
     reasons = []
+    if re.search(r"(?m)^ERROR:\s+Failed to checksum image id=1\b", text):
+        reasons.append("bl2_checksum")
+    if re.search(r"(?m)^NOTICE:\s+DFU Start\.\.\.", text):
+        reasons.append("bootrom_dfu")
     if re.search(_FATAL, text):
         reasons.append("kernel_fault")
     storage_errors = len(_STORAGE_FAULT.findall(text))
