@@ -298,36 +298,76 @@ class Bootstrap:
         path = self.root / product_accel.BUNDLE_ROOT
         return path if (path / 'bundle.json').is_file() else None
 
-    def reload_policy(self, report, app):
-        return report.get('restart_policy', {}).get(app, {})
+    def reload_state(self):
+        path = self.state_dir / 'runtime-health.json'
+        saved = json.loads(path.read_text()) if path.exists() else {}
+        policies = saved.get('restart_policy', {})
+        # Older reports only had a single Photos flag. A recorded Media
+        # failure belongs to Media even when the old flag was missing.
+        if 'pending_reloads' not in saved:
+            if saved.get('reload_pending'):
+                app = (product_accel.MEDIA if saved.get('reload_reason', '').startswith('media')
+                       else product_accel.PHOTOS)
+                policies.setdefault(app, {})['pending'] = True
+            for policy in policies.values():
+                if policy.get('attempts'):
+                    policy['pending'] = True
+        return policies
 
-    def reload_once(self, app, report, *, reason):
-        """Reload a running app once.  Persist a backoff before returning.
+    def save_health(self, result, policies):
+        pending = [app for app in APPS if policies.get(app, {}).get('pending')]
+        result.update(restart_policy=policies, pending_reloads=pending,
+                      reload_pending=bool(pending),
+                      checked_at=datetime.now(timezone.utc).isoformat())
+        if pending and result['status'] == 'runtime_ready':
+            result['status'] = 'runtime_reload_pending'
+        atomic_json(self.state_dir / 'runtime-health.json', result)
+        return result
 
-        A failed start must not turn the five-minute timer into a crash loop.
-        The user-visible recovery entry is ``--reset-reload``; a later successful
-        check also clears the budget.
-        """
-        policy = self.reload_policy(report, app)
+    def reload_once(self, app, policies, *, reason):
+        """Bound restart attempts and only resume a stop initiated by us."""
+        policy = policies.setdefault(app, {})
+        attempts = policy.get('attempts', 0)
+        if attempts >= 3:
+            # A user may have recovered the app since the final attempt.
+            if policy.get('resume_start') and self.cli('status', app) == 'running':
+                policies.pop(app)
+                return 'reloaded'
+            return 'exhausted'
         if policy.get('next_retry', 0) > time.time():
-            return False, 'deferred'
-        if policy.get('attempts', 0) >= 3:
-            return False, 'exhausted'
-        # Persist before restart so a crash retries the reload, not a half state.
-        atomic_json(self.state_dir / 'runtime-health.json',
-                    {**report, 'status': 'reloading', 'reload_pending': True,
-                     'reload_reason': reason})
-        self.cli('stop', app, timeout=120)
-        self.cli('start', app, timeout=120)
-        if self.cli('status', app) != 'running':
-            attempts = policy.get('attempts', 0) + 1
-            delay = min(300 * (2 ** (attempts - 1)), 3600)
-            report.setdefault('restart_policy', {})[app] = {
-                'attempts': attempts, 'last_error': reason,
-                'next_retry': time.time() + delay}
-            return False, 'failed'
-        report.setdefault('restart_policy', {})[app] = {'attempts': 0}
-        return True, 'reloaded'
+            return 'deferred'
+        policy.update(pending=True, attempts=attempts + 1, reason=reason,
+                      next_retry=time.time() + 300 * (2 ** attempts))
+
+        def checkpoint():
+            self.save_health({'status': 'reloading'}, policies)
+
+        checkpoint()
+        try:
+            status = self.cli('status', app)
+            if status == 'running' and not policy.get('resume_start'):
+                self.cli('stop', app, timeout=120)
+                # appcenter-cli can return success even if the command failed.
+                if self.cli('status', app) != 'stopped':
+                    return 'failed'
+                policy['resume_start'] = True
+                checkpoint()
+                status = 'stopped'
+            if status == 'stopped':
+                if not policy.get('resume_start'):
+                    # A manual stop takes precedence. Next user start picks up
+                    # the files, and this repair must never launch it.
+                    policies.pop(app)
+                    return 'stopped'
+                self.cli('start', app, timeout=120)
+                status = self.cli('status', app)
+            if status != 'running':
+                return 'failed'
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            policy['last_error'] = type(error).__name__
+            return 'failed'
+        policies.pop(app)
+        return 'reloaded'
 
     def repair_accel(self, report, *, require_complete=True):
         """Verify/reapply the reviewed overlay; unknown vendor files stay native."""
@@ -353,11 +393,11 @@ class Bootstrap:
                 'skipped': applied.get('skipped', state.get('skipped', []))}
 
     def repair_runtime(self):
-        """Repair installed dependencies without reinstalling or starting apps.
+        """Repair dependencies and resume only our own interrupted reloads.
 
         This is separate from initial provisioning: complete.json must not hide
         missing runtime files after an app update. Never resets AI preferences,
-        never writes into user indexes/media and never starts a stopped app.
+        never writes into user indexes/media or starts a manually stopped app.
         Without the standalone module bundle this keeps the original Photos-only
         contract; with it, Media and the reviewed overlay are covered too.
         """
@@ -373,8 +413,8 @@ class Bootstrap:
                     'reason': 'another product runtime repair holds the lock',
                     'health': str(report)}
         with lock:
+            policies = self.reload_state()
             try:
-                prior = json.loads(report.read_text()) if report.exists() else {}
                 has_bundle = self.accel_bundle() is not None
                 apps = list(APPS) if has_bundle else [product_accel.PHOTOS]
                 installed = {}
@@ -383,6 +423,8 @@ class Bootstrap:
                     if value not in ('Installed', 'Not Installed'):
                         raise RuntimeError('unrecognized native installation state')
                     installed[app] = value
+                    if value == 'Not Installed':
+                        policies.pop(app, None)
                 if all(value == 'Not Installed' for value in installed.values()):
                     result = {'status': 'not_installed'}
                 else:
@@ -393,12 +435,16 @@ class Bootstrap:
                     else:
                         index, volume = selected
                         result = {'status': 'runtime_ready', 'volume': '/vol' + index,
-                                  'apps': installed, 'compat': {},
-                                  'reload_pending': False}
+                                  'apps': installed, 'compat': {}}
                         if has_bundle:
                             result['accel'] = self.repair_accel(report)
                         elif installed.get(product_accel.PHOTOS) == 'Installed':
                             result['accel'] = {'status': 'legacy_photos_only'}
+                        if result['accel']['status'] in ('repair_required', 'no_compatible_native'):
+                            result['status'] = 'repair_required'
+                            return self.save_health(result, policies)
+                        if result['accel']['status'] == 'not_installed':
+                            return self.save_health({'status': 'not_installed'}, {})
                         photos = installed.get(product_accel.PHOTOS) == 'Installed'
                         media = installed.get(product_accel.MEDIA) == 'Installed'
                         if photos:
@@ -427,22 +473,16 @@ class Bootstrap:
                                 defaults = product_ai_defaults.seed_photos(root=self.root)
                                 accel_changed = result.get('accel', {}).get('changed', [])
                                 reload_needed = (defaults['inserted'] > 0 or acl.get('changed', False)
-                                                 or prior.get('reload_pending', False)
+                                                 or policies.get(product_accel.PHOTOS, {}).get('pending')
                                                  or any('face_det.bin' in name or 'face128_worker' in name
                                                         or 'face_detection_worker' in name
                                                         for name in accel_changed))
                                 result['photos'] = {'defaults': defaults,
                                                     'postgres_access': acl.get('changed', False)}
-                                result['reload_pending'] = bool(reload_needed)
-                                if reload_needed and self.cli('status', product_accel.PHOTOS) == 'running':
-                                    ok, why = self.reload_once(product_accel.PHOTOS, prior,
-                                                               reason='photos dependencies/defaults changed')
+                                if reload_needed:
+                                    why = self.reload_once(product_accel.PHOTOS, policies,
+                                                           reason='photos dependencies/defaults changed')
                                     result['reload'] = {'app': product_accel.PHOTOS, 'result': why}
-                                    result['reload_pending'] = not ok
-                                    if not ok:
-                                        result['status'] = 'runtime_reload_pending'
-                                elif reload_needed:
-                                    result['status'] = 'runtime_reload_pending'
                         if media and has_bundle:
                             compat = product_accel.compat_status(self.root, product_accel.load_compat(
                                 self.accel_bundle() / 'compat.json'))
@@ -456,13 +496,12 @@ class Bootstrap:
                             else:
                                 changed = result.get('accel', {}).get('changed', [])
                                 result['media'] = {'status': 'hardware_overlay_verified'}
-                                if (any('mediasrv' in name or 'libavcodec-hobot-' in name for name in changed)
-                                        and self.cli('status', product_accel.MEDIA) == 'running'):
-                                    ok, why = self.reload_once(product_accel.MEDIA, prior,
-                                                               reason='media overlay changed')
+                                if (policies.get(product_accel.MEDIA, {}).get('pending')
+                                        or any('mediasrv' in name or 'libavcodec-hobot-' in name
+                                               for name in changed)):
+                                    why = self.reload_once(product_accel.MEDIA, policies,
+                                                           reason='media overlay changed')
                                     result['reload_media'] = {'app': product_accel.MEDIA, 'result': why}
-                                    if not ok:
-                                        result['status'] = 'runtime_reload_pending'
                             shim_ready = ((self.root / media_web.SHIM).is_file()
                                           and result['accel']['status'] in ('installed', 'already_installed'))
                             result['media']['web_quality_switch'] = media_web.reconcile(
@@ -475,22 +514,14 @@ class Bootstrap:
                                                  'recovery': '更新模块兼容清单后再安装；当前保留原生可用路径'}
                             if result['status'] == 'runtime_ready':
                                 result['status'] = 'compat_unknown'
-                        if result.get('accel', {}).get('status') in ('repair_required',
-                                                                     'no_compatible_native'):
-                            result['status'] = 'repair_required'
                         if not photos and not media:
                             result['status'] = 'not_installed'
                         if photos or media:
                             result.setdefault('scope', 'dependencies, reviewed overlay, postgres directory access; '
                                                        'never user config/index/media')
-                result['checked_at'] = datetime.now(timezone.utc).isoformat()
-                result['restart_policy'] = prior.get('restart_policy', {})
-                atomic_json(report, result)
-                return result
+                return self.save_health(result, policies)
             except Exception as error:
-                pending = json.loads(report.read_text()).get('reload_pending', False) if report.exists() else False
-                atomic_json(report, {'status': 'repair_required', 'reload_pending': pending, 'error': str(error),
-                                     'checked_at': datetime.now(timezone.utc).isoformat()})
+                self.save_health({'status': 'repair_required', 'error': str(error)}, policies)
                 raise
 
     def run(self, *, execute=False):
@@ -567,7 +598,8 @@ def _module_owned(root=Path('/')):
     except (OSError, ValueError):
         return False
     return health.get('status') in (
-        'installed', 'installed_repair_required', 'waiting_for_native_apps')
+        'installed', 'installed_repair_required', 'waiting_for_native_apps',
+        'installed_reload_pending', 'installed_waiting_for_native_data_volume')
 
 
 def main():
@@ -586,14 +618,13 @@ def main():
         raise SystemExit(1 if _module_owned(Path('/')) else 0)
     bootstrap = Bootstrap()
     if args.reset_reload:
-        report = bootstrap.state_dir / 'runtime-health.json'
-        data = json.loads(report.read_text()) if report.exists() else {}
-        data['restart_policy'] = {}
-        data['reload_pending'] = False
-        data['status'] = 'reload_budget_reset'
-        data['checked_at'] = datetime.now(timezone.utc).isoformat()
-        atomic_json(report, data)
-        result = data
+        bootstrap.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with (bootstrap.state_dir / 'lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            policies = bootstrap.reload_state()
+            for policy in policies.values():
+                policy.update(attempts=0, next_retry=0)
+            result = bootstrap.save_health({'status': 'reload_budget_reset'}, policies)
     elif args.repair_runtime:
         result = bootstrap.repair_runtime()
     else:

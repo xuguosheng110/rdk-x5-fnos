@@ -274,12 +274,65 @@ class ModuleInstallTests(unittest.TestCase):
         self.assertEqual(result['status'], 'installed_repair_required')
         self.assertIn('systemctl enable', result['recovery'])
 
+    def test_status_does_not_ignore_changed_overlay(self):
+        self.patch_install()
+        module_install.install(self.f.root, self.package, require_complete=False)
+        self.f.entry_path.write_bytes(b'unreviewed vendor update')
+        result = module_install.status(self.f.root)
+        self.assertTrue(result['mismatches'])
+        self.assertEqual(result['status'], 'installed_repair_required')
+
+    def test_uninstall_waits_for_runtime_lock(self):
+        import fcntl
+        self.patch_install()
+        module_install.install(self.f.root, self.package, require_complete=False)
+        boot = module_install.product_bootstrap.Bootstrap(self.f.root)
+        with (boot.state_dir / 'lock').open('a') as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            result, code = module_install.uninstall(self.f.root)
+        self.assertEqual(code, 2)
+        self.assertEqual(result['code'], 'runtime_busy')
+        self.assertTrue((self.f.root / module_install.RUNTIME_TIMER).is_file())
+
     def test_status_exposes_health_and_recovery(self):
         self.patch_install()
         module_install.install(self.f.root, self.package, require_complete=False)
         result = module_install.status(self.f.root)
         self.assertEqual(result['status'], 'installed')
         self.assertIn('recovery', result)
+
+    def test_status_reports_waiting_for_volume_until_runtime_recovers(self):
+        self.patch_install(volume=None)
+        result, code = module_install.install(self.f.root, self.package, require_complete=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(result['status'], 'installed_waiting_for_native_data_volume')
+        self.assertEqual(module_install.status(self.f.root)['status'], result['status'])
+        boot = module_install.product_bootstrap.Bootstrap(self.f.root)
+        boot.save_health({'status': 'runtime_ready'}, {})
+        self.assertEqual(module_install.status(self.f.root)['status'], 'installed')
+
+    def test_upgrade_failure_records_budget_and_only_resumes_failed_start(self):
+        running = {'trim.media'}
+        attempts = []
+        def cli(command, app, **kwargs):
+            if command == 'status':
+                return 'running' if app in running else 'stopped'
+            attempts.append((command, app))
+            if command == 'stop':
+                running.remove(app)
+            if command == 'start':
+                raise RuntimeError('start exited 5')
+
+        boot = module_install.product_bootstrap.Bootstrap(self.f.root)
+        with (patch.object(type(boot), 'cli', side_effect=cli),
+              patch.object(module_install.product_bootstrap.time, 'time', return_value=1000) as clock):
+            for now in (1000, 1001, 1301, 1902, 9100):
+                clock.return_value = now
+                module_install._reload_if_running(self.f.root, ['trim.photos', 'trim.media'], {})
+        self.assertEqual(attempts, [('stop', 'trim.media')] + [('start', 'trim.media')] * 3)
+        health = json.loads((boot.state_dir / 'runtime-health.json').read_text())
+        self.assertEqual(health['pending_reloads'], ['trim.media'])
+        self.assertEqual(health['restart_policy']['trim.media']['attempts'], 3)
 
     def test_stopped_app_is_not_restarted(self):
         calls = []
