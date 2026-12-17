@@ -19,6 +19,17 @@ READY = (r"(?m)^[ \t]*(?:(?:[\w.-]+ )?login:|"
 _FATAL = r"Kernel panic - not syncing|Internal error: Oops|\bOops: Fatal exception"
 
 
+# A normal resize or an unrelated USB filesystem probe is not an I/O fault.
+# The X5 system devices are MMC; do not disclose their sectors in reports.
+_MMC = r"mmcblk\d+(?:p\d+)?\b"
+_STORAGE_FAULT = re.compile(
+    rf"(?:Buffer )?I/O error,? (?:on )?dev {_MMC}|"
+    rf"EXT4-fs error \(device {_MMC}|"
+    rf"EXT4-fs \({_MMC}\): [^\n]*remounting filesystem read-only",
+    re.IGNORECASE,
+)
+
+
 def assess(text: str) -> dict:
     """Fail closed on incomplete or out-of-order stages, even after recovery."""
     text = normalize_terminal_text(text)
@@ -28,6 +39,9 @@ def assess(text: str) -> dict:
     reasons = []
     if re.search(_FATAL, text):
         reasons.append("kernel_fault")
+    storage_errors = len(_STORAGE_FAULT.findall(text))
+    if storage_errors:
+        reasons.append("storage_io_error")
     if any(len(stage) > 1 for stage in stages) or positions != sorted(positions):
         reasons.append("multiple_attempts")
     if not handoff and not linux:
@@ -35,6 +49,7 @@ def assess(text: str) -> dict:
     elif not re.compile(READY).search(text, max(positions)):
         reasons.append("missing_login_or_shell")
     return {"bootrom": len(rom), "handoffs": len(handoff), "linux_banners": len(linux),
+            "storage_error_lines": storage_errors,
             "single_clean_boot": not reasons, "reasons": reasons}
 
 
