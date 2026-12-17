@@ -7,6 +7,15 @@ from pathlib import Path
 from fnos.integration.in_place_update import update
 from .platform_runtime import _destination
 
+LEGACY_DTB = "5427dd2c2c149c71ada2b258a36f5158abd890e229517895ae930aa02b6a67eb"
+STABLE_DTB = "fdea37f2d51b413d4596537640f960484d9510417a17da509409216cd89e66d9"
+BOARD_DTB = Path("boot/hobot/x5-rdk-v1p0.dtb")
+
+
+def expected_dtb(release):
+    return STABLE_DTB if release == 'v0.3.4' else LEGACY_DTB
+
+
 BASELINE_HELPER = Path(__file__).parent.parent / 'in_place_update/baseline-helper-v032.py.txt'
 CURRENT_HELPER = Path(__file__).parent / 'quark_log_compat.py'
 TARGET_RECORD = update.STATE / 'wifi-target.json'
@@ -136,7 +145,9 @@ def verify(root, release, wifi_target=None):
         if digest(root / update.HELPER) != update.BASE_DIGEST:
             raise ValueError('v0.3.2 helper differs from its reviewed baseline')
         return {'version': release, 'status': 'verified'}
-    if release != 'v0.3.3' or wifi_target is None:
+    if release == 'v0.3.4' and digest(root / BOARD_DTB) != STABLE_DTB:
+        raise ValueError('Incorrect X5 stability DTB')
+    if release not in ('v0.3.3', 'v0.3.4') or wifi_target is None:
         raise ValueError('Missing factory Wi-Fi target for verification')
     target = update.WifiTarget.from_json(Path(wifi_target).read_bytes())
     update.trust_parents(root / update.STATE, root)
@@ -151,7 +162,7 @@ def verify(root, release, wifi_target=None):
         raise ValueError('Factory application compatibility helper differs')
     install = update.Installation(root, CURRENT_HELPER.read_bytes(), (root / update.DRIVER).read_bytes(),
                                   driver_baseline=target.base_driver_sha256)
-    if install.status() != release:
+    if install.status(factory=True) != release:
         raise ValueError('Factory policies or rollback baselines are incomplete')
     return {'version': release, 'status': 'verified', 'wifi_hotfix': True,
             'performance_policy': True, 'rollback_baselines': True}

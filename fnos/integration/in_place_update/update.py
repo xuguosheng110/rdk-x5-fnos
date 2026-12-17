@@ -156,10 +156,10 @@ class Installation:
         finally:
             os.close(fd)
 
-    def inspect(self):
+    def inspect(self, *, factory=False):
         trust_parents(self.release, self.root)
         version = read_file(self.release)
-        if version not in (BASE, TARGET):
+        if version not in (BASE, TARGET) and not (factory and version == b'v0.3.4\n'):
             raise ValueError('This update requires the v0.3.2 or v0.3.3 RDK X5 image')
         files = []
         for entry in self.files:
@@ -209,13 +209,14 @@ class Installation:
             raise ValueError(f'Rollback backup failed checksum validation: {path}')
         return original
 
-    def status(self):
-        version, files = self.inspect()
+    def status(self, *, factory=False):
+        # Only the read-only factory verifier can inspect the successor image.
+        version, files = self.inspect(factory=factory)
         for entry, _, original in files:
             if not original:
                 self.original_backup(entry)
         missing, enabled = self.inspect_policy()
-        expected = version == TARGET
+        expected = version != BASE
         if (any(original == expected for _, _, original in files)
                 or enabled != expected
                 or len(missing) != (0 if expected else len(POLICY_FILES))):

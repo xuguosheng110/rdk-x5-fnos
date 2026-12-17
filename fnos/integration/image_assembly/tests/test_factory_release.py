@@ -52,6 +52,23 @@ class FactoryReleaseTests(unittest.TestCase):
             mock.start()
             self.addCleanup(mock.stop)
 
+    def test_v034_cannot_reuse_legacy_dtb_or_updater(self):
+        assemble.stage_x5_release(self.root, wifi_module=self.module, wifi_target=self.manifest)
+        (self.root / update.RELEASE).write_bytes(b'v0.3.4\n')
+        dtb = self.root / 'boot/hobot/x5-rdk-v1p0.dtb'
+        dtb.parent.mkdir()
+        dtb.write_bytes(b'unreviewed')
+        with self.assertRaisesRegex(ValueError, 'DTB'):
+            factory_release.verify(self.root, 'v0.3.4', self.manifest)
+        with patch.object(factory_release, 'STABLE_DTB', digest(dtb.read_bytes())):
+            self.assertEqual(factory_release.verify(self.root, 'v0.3.4', self.manifest)['status'], 'verified')
+        install = update.Installation(self.root, factory_release.CURRENT_HELPER.read_bytes(), self.patched,
+                                      driver_baseline=self.target.base_driver_sha256)
+        for action in (install.apply, install.rollback, install.status):
+            with self.assertRaisesRegex(ValueError, 'requires'):
+                action()
+        self.assertEqual((self.root / update.RELEASE).read_bytes(), b'v0.3.4\n')
+
     def test_v033_without_reviewed_wifi_inputs_is_rejected_before_writing(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
